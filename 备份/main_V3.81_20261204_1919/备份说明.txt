@@ -1,0 +1,43 @@
+备份时间: 2026-12-04 19:19
+备份版本: V3.81（"4G 隧道传输提速"改动之前的完整状态）
+来源目录: E:\硬件设计\雅江升级\General_Version
+内容: main 整包（含当时的 Output 编译产物 atk_f460.hex 等）+ Tools_tunnel 子目录
+      （Tools_tunnel = 当时 Tools\tunnel 的 12 个文件，含旧版"摄像机原生预览助手.exe"和固件_V2.0）
+      注意: 本目录没有 main 这一层，APP/Doc/Drivers/... 直接在根下。
+
+对应改动: V3.82（2026-12-05），详见 main\Doc\02.修改记录.txt 最上面一条
+  固件侧实际改动的文件（已逐文件哈希核对，其余全部相同）:
+    改  APP\Task\src\cam_tunnel.c            V2.0 -> V2.1（压缩接入 + alive 诊断行）
+    改  APP\Task\inc\cam_tunnel.h            V1.8 -> V1.9
+    改  Middlewares\CherryUSB\port\dwc2\usb_hc_dwc2.c   V1.2 -> V1.3（仅统计计数）
+    改  Projects\MDK-ARM\atk_f527.uvprojx    （登记 tun_deflate.c）
+    增  APP\Task\src\tun_deflate.c           V1.0
+    增  APP\Task\inc\tun_deflate.h           V1.0
+  工具侧改动的文件:
+    改  Tools\tunnel\tunnel_server.py        V2.0 -> V2.1
+    改  Tools\tunnel\camera_proxy_gui.py     V1.4 -> V1.5
+    改  Tools\tunnel\tunnel_mock_device.py   V1.0 -> V2.0
+    改  Tools\tunnel\摄像机原生预览助手.exe   （MD5 DE1C6C8F255E4888820CC296645F262F -> B98FD7EAE59F6332E5AF15800DCD73AE）
+    改  Tools\tunnel\使用说明.txt、run_server.bat、run_server.sh、部署手册.md、10000台设备部署方案.md
+    增  Tools\tunnel\selftest_e2e.py
+    增  Tools\tunnel\deflate_test\td_test.py、test_td.c   （压缩算法主机测试，需要另装 C 编译器）
+    增  Tools\tunnel\固件_V3.82\atk_f460_V3.82.hex
+
+回滚方法（按需选一种; 三端可独立回滚，互不影响）:
+  A. 只回滚固件: 把上面 6 个固件文件恢复/删除后用 Keil 重新编译 atk_f527
+       copy /Y "APP\Task\src\cam_tunnel.c"                     "E:\硬件设计\雅江升级\General_Version\main\APP\Task\src\"
+       copy /Y "APP\Task\inc\cam_tunnel.h"                     "E:\硬件设计\雅江升级\General_Version\main\APP\Task\inc\"
+       copy /Y "Middlewares\CherryUSB\port\dwc2\usb_hc_dwc2.c" "E:\硬件设计\雅江升级\General_Version\main\Middlewares\CherryUSB\port\dwc2\"
+       copy /Y "Projects\MDK-ARM\atk_f527.uvprojx"             "E:\硬件设计\雅江升级\General_Version\main\Projects\MDK-ARM\"
+       del "E:\硬件设计\雅江升级\General_Version\main\APP\Task\src\tun_deflate.c"
+       del "E:\硬件设计\雅江升级\General_Version\main\APP\Task\inc\tun_deflate.h"
+     （上面的 copy 需在本备份目录下执行; 不想重新编译就直接用本目录 Output\atk_f460.hex，即 V3.81 的产物）
+  B. 只回滚服务器/PC 助手: 用本目录 Tools_tunnel 覆盖
+       robocopy "Tools_tunnel" "E:\硬件设计\雅江升级\General_Version\Tools\tunnel" /E
+       （会多出 selftest_e2e.py、固件_V3.82 两个新文件，不碍事，可手动删）
+  C. 整包回退 main（不要加 /MIR，避免误删）:
+       robocopy "E:\硬件设计\雅江升级\General_Version\备份\main_V3.81_20261204_1919\APP"      "E:\硬件设计\雅江升级\General_Version\main\APP" /E
+       robocopy "E:\硬件设计\雅江升级\General_Version\备份\main_V3.81_20261204_1919\Doc"      "E:\硬件设计\雅江升级\General_Version\main\Doc" /E
+       robocopy "E:\硬件设计\雅江升级\General_Version\备份\main_V3.81_20261204_1919\Projects" "E:\硬件设计\雅江升级\General_Version\main\Projects" /E
+       robocopy "E:\硬件设计\雅江升级\General_Version\备份\main_V3.81_20261204_1919\Middlewares" "E:\硬件设计\雅江升级\General_Version\main\Middlewares" /E
+       再按 A 删除两个 tun_deflate 文件（整包回退后它们是多余的新文件）

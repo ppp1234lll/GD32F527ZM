@@ -1,0 +1,53 @@
+# ---- Keil / MDK 编译产物 ----
+*.o
+*.d
+*.axf
+*.map
+*.hex
+*.bin
+*.dis
+*.crf
+*.sbr
+*.bak
+*.lst
+*.dep
+*.iex
+*.iid
+*.cdb
+*.lnp
+*.sfr
+*.uvguix.*
+
+# Keil 输出目录（大小写不敏感）
+[Oo]bjects/
+[Ll]istings/
+[Oo]utput/
+[Dd]ebug/
+[Rr]elease/
+.cache/
+
+# ---- 工具元数据 ----
+.vscode/
+.codebuddy/
+.embeddedskills/
+.history/
+.isen/
+.git/
+
+# ---- Office 临时文件 ----
+~$*
+*.tmp
+
+# ---- 原项目忽略项 ----
+bootloader/.cache
+bootloader/Output
+main/.cache
+main/Output
+~$指令-通用版 20260623.xlsx
+~$智能箱通用功能统计.xlsx
+指令-通用.xlsx
+main 0626.7z
+main0701.7z
+main0702.7z
+main.7z
+main 0626

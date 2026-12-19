@@ -1,0 +1,22 @@
+备份时间: 2026-12-05 11:38
+备份对象: Tools\tunnel 整个目录（改动前的原样，共 16 个文件，含助手 exe 与两份固件 hex）
+备份版本: 服务器 tunnel_server.py V2.1、PC 助手 camera_proxy_gui.py V1.5 + 摄像机原生预览助手.exe、
+          设备模拟器 tunnel_mock_device.py V2.0、自测脚本 selftest_e2e.py V1.0；配套固件 V3.82
+备份原因: 用户要求整理"在公司服务器上部署隧道转发"的资料，要改服务器脚本和部署文档。
+          本次不改固件、不改 PC 助手、不重打包 exe。
+来源目录: E:\硬件设计\雅江升级\General_Version\Tools\tunnel
+
+本次改动的文件（都在 Tools\tunnel 下）:
+  tunnel_server.py     V2.1 -> V2.2  修复 --max-streams 参数没生效（原来只进启动日志）
+  tunnel.service       新增           systemd 服务单元文件
+  部署手册.md          整份重写       原内容大部分是 V1.x（8080 端口）时期的，照着做会启动失败
+  使用说明.txt / 10000台设备部署方案.md / run_server.sh   只改说明文字
+
+改动前文件 MD5:
+  tunnel_server.py            56F23C6291C300AC20F3914DBAD90237
+  部署手册.md                  749E6E148725387D344A742566603B19
+  摄像机原生预览助手.exe        B98FD7EAE59F6332E5AF15800DCD73AE
+
+回滚方法: 把本目录的文件拷回 Tools\tunnel 覆盖，新增的 tunnel.service 删掉即可。在工程根目录执行:
+  robocopy "备份\Tools_tunnel_V2.1_20261205_1138" "Tools\tunnel" /E
+  del "Tools\tunnel\tunnel.service"

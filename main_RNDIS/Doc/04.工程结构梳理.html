@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>main_RNDIS 工程结构与关键模块梳理</title>
+<style>
+  :root{
+    --ink:#1c2430; --ink-2:#41505f; --muted:#6b7a8a;
+    --line:#dbe3ec; --bg:#f6f8fb; --card:#ffffff;
+    --brand:#14507a; --brand-2:#1f7a8c; --accent:#b3541e;
+    --code-bg:#eef2f7;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:0 0 60px;
+    background:var(--bg); color:var(--ink);
+    font-family:"Microsoft YaHei","PingFang SC",-apple-system,"Segoe UI",sans-serif;
+    font-size:15px; line-height:1.75;
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:0 32px}
+  header{
+    background:linear-gradient(135deg,#123c5c 0%,#1f6f86 100%);
+    color:#fff; padding:38px 0 30px; margin-bottom:28px;
+    box-shadow:0 2px 14px rgba(18,60,92,.18);
+  }
+  header h1{margin:0 0 8px; font-size:27px; letter-spacing:.5px; font-weight:600}
+  header .sub{opacity:.88; font-size:14px}
+  header .meta{margin-top:16px; display:flex; flex-wrap:wrap; gap:8px}
+  header .meta span{
+    background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.22);
+    padding:3px 11px; border-radius:12px; font-size:12.5px;
+  }
+  h2{
+    font-size:20px; margin:38px 0 14px; padding-left:12px;
+    border-left:4px solid var(--brand-2); color:var(--brand);
+  }
+  h3{font-size:16px; margin:24px 0 10px; color:var(--ink-2)}
+  p{margin:10px 0}
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:8px;
+    padding:18px 22px; margin:14px 0; box-shadow:0 1px 3px rgba(20,40,60,.04);
+  }
+  table{width:100%; border-collapse:collapse; margin:12px 0; font-size:14px; background:var(--card)}
+  th{
+    background:#e8eff6; color:var(--brand); text-align:left;
+    padding:9px 12px; border:1px solid var(--line); font-weight:600; white-space:nowrap;
+  }
+  td{padding:8px 12px; border:1px solid var(--line); vertical-align:top}
+  tbody tr:nth-child(even){background:#fafcfe}
+  code{
+    background:var(--code-bg); padding:1px 6px; border-radius:4px;
+    font-family:Consolas,"Courier New",monospace; font-size:13px; color:#a03a12;
+  }
+  pre{
+    background:#22303f; color:#e6edf5; padding:14px 18px; border-radius:7px;
+    overflow-x:auto; font-family:Consolas,"Courier New",monospace; font-size:13px; line-height:1.6;
+  }
+  pre code{background:none; color:inherit; padding:0}
+  ul,ol{margin:8px 0 8px 22px; padding:0}
+  li{margin:5px 0}
+  .tag{
+    display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px;
+    background:#e6f1f4; color:var(--brand-2); border:1px solid #cfe4e9; margin-left:6px;
+  }
+  .tag.warn{background:#fdf0e7; color:var(--accent); border-color:#f3d7c4}
+  .note{
+    border-left:3px solid var(--accent); background:#fdf7f2;
+    padding:12px 16px; border-radius:0 6px 6px 0; margin:14px 0;
+  }
+  .flow{
+    background:#22303f; color:#dbe7f3; padding:18px 22px; border-radius:8px;
+    font-family:Consolas,monospace; font-size:13px; line-height:1.85; overflow-x:auto; white-space:pre;
+  }
+  .kpi{display:flex; flex-wrap:wrap; gap:12px; margin:16px 0}
+  .kpi div{
+    flex:1 1 160px; background:var(--card); border:1px solid var(--line);
+    border-radius:8px; padding:14px 16px;
+  }
+  .kpi b{display:block; font-size:21px; color:var(--brand); font-weight:600}
+  .kpi small{color:var(--muted); font-size:12.5px}
+  footer{
+    margin-top:44px; padding-top:16px; border-top:1px solid var(--line);
+    color:var(--muted); font-size:12.5px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>main_RNDIS 工程结构与关键模块梳理</h1>
+    <div class="sub">雅江升级板 · GD32F527 智能运维终端固件（4G RNDIS 分支）</div>
+    <div class="meta">
+      <span>MCU：GD32F527ZMT7 / LQFP144</span>
+      <span>主频 200 MHz</span>
+      <span>设备类型 0x0403（YX市电升级 GD32）</span>
+      <span>软件版本宏 1.0.0.20261118</span>
+      <span>迭代记录到 V3.68（2026-12-04）</span>
+      <span>RTOS：FreeRTOS 抢占式</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<h2>一、工程定位</h2>
+<div class="card">
+  <p>本工程是「雅江升级」市电智能运维终端（箱体监测类设备）的<strong>应用固件</strong>，不是 bootloader。设备同时具备
+  <strong>有线以太网</strong>（LAN8720A / lwIP）与 <strong>4G 无线</strong>（ML307R，USB 网卡 RNDIS/ECM 承载 TCP 业务）两条上行通道，
+  面向平台上报电气量、漏电、温湿度、箱门/水浸/防雷/空开等状态，接收平台配置与远程操作（含 OTA 升级、文件上传、继电器/电磁锁控制），
+  并额外实现了<strong>摄像机运维</strong>（ONVIF/SNMP/Ping/端口扫描/RTSP）与 <strong>4G 内网穿透</strong>（浏览器经隧道访问本机 Web 与摄像机页面）。</p>
+  <p>分支命名 <code>main_RNDIS</code> 对应 <code>configUSE_4G_RNDIS=1</code>：4G 模块拨号目标模式为 RNDIS（<code>AT+MDIALUPCFG mode=0</code>），
+  失败时运行期自动回退 CDC-ECM，冷启动后重新尝试 RNDIS。</p>
+</div>
+
+<div class="kpi">
+  <div><b>33.5k</b><small>APP 层代码（88 个 .c/.h）</small></div>
+  <div><b>10.9k</b><small>Hardware BSP 层（70 个文件）</small></div>
+  <div><b>20.0k</b><small>lwIP 应用层 lwip_app（48 个文件）</small></div>
+  <div><b>12</b><small>FreeRTOS 任务（含 OTA/上传后台任务）</small></div>
+</div>
+
+<h2>二、目录结构与职责</h2>
+<table>
+  <thead>
+  <tr><th style="width:150px">目录</th><th style="width:230px">主要内容</th><th>职责与要点</th></tr>
+  </thead>
+  <tbody>
+  <tr><td><code>APP/Driver</code></td><td>19 个外设/芯片驱动</td>
+      <td>BL0906/0939/0942/0972/0910 计量与漏电芯片、GPRS（AT 指令）与 GPRS_ECM（拨号）、ATGM336H GPS、AHT20、OV5640 摄像头、SD 卡、LKT4305 加密、电磁锁、RS232/RS485。多数芯片同时提供 SPI 与 UART 两份实现</td></tr>
+  <tr><td><code>APP/Task</code></td><td>业务任务 11 个</td>
+      <td><code>app</code>（主状态机）、<code>det</code>（采集）、<code>alarm</code>（告警）、<code>eth</code>（有线网络）、<code>gsm</code>/<code>gsm_ecm</code>（4G）、<code>send</code>（发送模块）、<code>print</code>（本地调试报文）、<code>dtu</code>（485 透传）、<code>cam_tunnel</code>（内网穿透）、<code>door_photo</code>（开门拍照）</td></tr>
+  <tr><td><code>APP/User</code></td><td>协议 / 存储 / 日志 / 启动</td>
+      <td><code>com.c</code>（帧协议与命令分发，98KB）、<code>save.c</code>（参数持久化）、<code>log.c</code>（日志文件系统，94KB）、<code>start.c</code>（初始化与任务创建）、<code>error.c</code>（故障码表）</td></tr>
+  <tr><td><code>APP/Update</code><br><code>APP/Upload</code></td><td>OTA 与文件上传</td>
+      <td>两条通道各一份实现：<code>update_http.c</code>（HTTP 拉包）、<code>update_lwip.c</code>（TCP 收包）、<code>update_gsm.c</code>（AT Socket）；Upload 同构，用于日志/图片上报</td></tr>
+  <tr><td><code>Hardware</code></td><td>BSP 板级驱动</td>
+      <td>GPIO/串口×8/SPI 多组/以太网 ENET/SDIO/DCI 摄像头/ADC/RTC/继电器/风扇/按键/看门狗/DWT 等，引脚集中在各 <code>bsp_*.c</code> 顶部宏里</td></tr>
+  <tr><td><code>Drivers</code></td><td>GD32 官方库 + CMSIS</td>
+      <td>标准外设库、USB 库、SYSTEM（sys/delay/usart）</td></tr>
+  <tr><td><code>Middlewares</code></td><td>第三方组件</td>
+      <td>FreeRTOS、lwIP（含 <code>lwip_app</code> 协议应用）、CherryUSB（4G USB 网卡）、FatFs（TF 卡）、littlefs（SPI Flash）、sfud、cJSON、easybutton、lwrb、malloc、cm_backtrace、RTT、tool</td></tr>
+  <tr><td><code>Middlewares/lwip/lwip_app</code></td><td>网络协议应用</td>
+      <td>onvif（含 sadp）、ping（单/多/远程）、port_scan、rtsp_client、snmp_udp、tcp_client、tcp_server、udp_multicast、web_server（httpd + SSI/CGI + 内嵌前端 fsdata.c）</td></tr>
+  <tr><td><code>Include</code></td><td>总头文件</td>
+      <td><code>main.h</code>（统一 include、FLASH 地址、OTA 参数）、<code>appconfig.h</code>（功能开关）、<code>bsp.h</code>（BSP 汇总）</td></tr>
+  <tr><td><code>Projects/MDK-ARM</code></td><td>Keil 工程</td>
+      <td><code>atk_f527.uvprojx</code>（AC6），产物落 <code>Output/atk_f460.axf/.hex</code>；另有 <code>compile_commands.json</code> + <code>.clangd</code> 供 clangd 索引</td></tr>
+  <tr><td><code>Doc</code></td><td>说明文档</td>
+      <td>01 功能说明（仍是 bootloader 模板）、02 修改记录（1582 行，逐版本）、03 硬件资源（引脚表）</td></tr>
+  </tbody>
+</table>
+
+<h2>三、启动链</h2>
+<pre class="flow">main()                                          User/main.c
+ ├─ system_setup_function()                     systick config / delay_init(200MHz) / 中断分组 4
+ ├─ bsp_InitDebug(115200)                       调试串口 USART1：PD5(TX)/PD6(RX) → CH340C
+ ├─ start_bsp_init()                            APP/User/start.c：BSP 逐项初始化（见下）
+ └─ start_task_create()                         创建 start_task(p2) 并 vTaskStartScheduler()
+
+start_bsp_init()
+ 看门狗放宽 12s → 读芯片 UID → my_mem_init + cJSON hook → DWT/LED/继电器/电磁锁/风扇/RTC
+ → GPS/ADC/TIMER1,2,5,6 → 按键库 → AHT20/LIS3DH → BL0942/BL0910 → SPI Flash(sfud)
+ → sd_fs_init()（TF 卡 + FatFs，不阻塞）→ OV5640 自检（可选）→ 喂狗
+
+start_task（初始化完成后自删）
+ save_init_function()   littlefs 挂载（首次/异常时格式化，耗时）
+ crypto_init()          LKT4305 加密芯片探测 + 参数装载（依赖 littlefs）
+ com_recevie_function_init() / app_get_storage_param_function() / log_init_function()
+ enet_system_setup() + lwip_comm_init()（失败重试 5 次，仍失败则降级为纯无线）
+ 看门狗收窄到 2s → send_task_init() → xTaskCreate × 9 → 删 start_task</pre>
+
+<h2>四、任务模型</h2>
+<p>FreeRTOS 配置：抢占式、<code>configTICK_RATE_HZ=1000</code>、32 个优先级、堆 <code>112 KB</code>、栈溢出检测级别 2（越界时打印任务名而不死循环）。</p>
+<table>
+  <thead><tr><th>任务</th><th>优先级</th><th>栈（字）</th><th>节拍</th><th>职责</th><th>实现文件</th></tr></thead>
+  <tbody>
+  <tr><td>alarm_task</td><td>17</td><td>512</td><td>10 ms</td><td>电气/网络/传感器三类告警判定，触发立即上报</td><td>APP/Task/src/alarm.c</td></tr>
+  <tr><td>app_task</td><td>16</td><td>2048</td><td>事件驱动</td><td>存储、收帧处理、发送、继电器执行、电磁锁脉冲释放；阻塞等帧队列 ≤10ms</td><td>app.c</td></tr>
+  <tr><td>send_task</td><td>15</td><td>1024</td><td>事件驱动</td><td>优先级队列出队 → 链路写出 → 等结果/重试</td><td>send.c</td></tr>
+  <tr><td>gsm_task</td><td>14</td><td>512</td><td>—</td><td>4G 业务：<code>configUSE_ECM_COMM=1</code> 时跑 <code>ecm_comm_task_function()</code>（USB 网卡 TCP）；否则 AT Socket</td><td>gsm_ecm.c / gsm.c</td></tr>
+  <tr><td>eth_task</td><td>13</td><td>1024</td><td>20 ms</td><td>有线网络：TCP 连接控制、UDP 组播、SNMP、ONVIF 搜索、Ping、端口扫描/RTSP、OTA/上传后台任务拉起</td><td>eth.c</td></tr>
+  <tr><td>det_task</td><td>12</td><td>1024</td><td>10 ms</td><td>按键、姿态、AHT20 温湿度、BL0910 计量、GPS 解析、直流电压采集</td><td>det.c</td></tr>
+  <tr><td>dtu_task</td><td>7</td><td>512</td><td>—</td><td>RS485 透传收发</td><td>dtu.c</td></tr>
+  <tr><td>sd_task</td><td>5</td><td>768</td><td>500 ms</td><td>TF 卡 CD(PA15) 轮询，热插拔自动重挂载</td><td>start.c → sd_fs_poll()</td></tr>
+  <tr><td>cam_tunnel_task</td><td>4</td><td>1024</td><td>—</td><td>4G 内网穿透：常连隧道服务器，反向代理本机 Web 与摄像机页面</td><td>cam_tunnel.c</td></tr>
+  <tr><td>door_photo_task</td><td>3</td><td>2048</td><td>—</td><td>箱门开启自动抓拍并上报（复用日志上传通道）</td><td>door_photo.c</td></tr>
+  <tr><td>print_task</td><td>2</td><td>512</td><td>50 ms</td><td>本地调试报文（搜索设备/查询配置/改 IP·MAC·继电器）</td><td>print.c</td></tr>
+  <tr><td>start_task</td><td>2</td><td>1024</td><td>一次性</td><td>系统初始化与建任务，完成后自删</td><td>start.c</td></tr>
+  </tbody>
+</table>
+
+<h2>五、数据通路</h2>
+<h3>上行（设备 → 平台）</h3>
+<pre class="flow">det / eth / gsm / alarm  采集判定 → sg_datacollec_t / sg_alarm_code_t
+        ↓
+app.c 组包：com_report_normally_function / com_heart_pack_function / com_query_configuration_function
+        ↓  send_msg_alloc(prio, cmd, retries) → 直接写入 msg->buf
+send.c 发送模块（消息池 6 / 高优队列 4 / 普通队列 6）
+        ↓  send_msg_enqueue → 高优优先出队
+ TCP(lwIP) 或 4G(RNDIS/ECM) → 平台
+        ↓  平台 ACK
+com_rx_feed(channel) → 帧队列 → 发送任务收到结果通知（wait_ack=1 的报文才等确认）</pre>
+<h3>下行（平台 → 设备）</h3>
+<pre class="flow">TCP 收到字节
+  ↓ com_rx_feed(COM_CH_TCP / COM_CH_GSM)    每通道独立组帧状态机，半截帧 1s 超时丢弃
+帧队列（深度 4，100 字节/帧）
+  ↓ com_deal_main_function()                阻塞 xQueueReceive，帧到即处理
+com_deal_frame → 命令字分发（F1~FF 配置 / E1~E8 查询 / D9~DD 重启 / C1~C5 控制 / B1~B3 升级上传）
+  ↓ app_set_*（运行参数）+ save_flag（持久化标志）
+执行：继电器/电磁锁/风扇/补光/重启/OTA
+  ↓ app_set_reply_src + app_set_reply_parameters_function
+回复沿原通道返回（send dst 记录来源）</pre>
+
+<h2>六、关键模块逐个说明</h2>
+
+<h3>1. 通信协议层 <code>APP/User/src/com.c</code> <span class="tag">47 个函数 / 98 KB</span></h3>
+<ul>
+  <li>帧格式：帧头 + 设备 ID + 数据版本（<code>COM_DATA_VERSION 0x11</code>）+ 命令 + 长度 + 内容 + 帧尾；<code>configUSE_DEVICE_TYPE=1</code> 时帧头偏移 9 字节、尾校验按 +21 计算，否则 +19。</li>
+  <li>组帧由生产者 <code>com_rx_feed()</code> 完成（滑动窗口找帧头、按长度字段定界、超长丢弃），消费者只处理成品帧 —— 跨任务安全、无轮询延迟。</li>
+  <li>命令覆盖：服务器域名/端口、本机网络、心跳间隔、阈值、摄像机 IP/账号/品牌、SNMP OID、RS485 格式与透传、隧道参数与通道（FC/FD）、电磁锁（C5）、OTA 地址、文件上传地址、擦除与重启。</li>
+</ul>
+
+<h3>2. 发送模块 <code>APP/Task/src/send.c</code></h3>
+<ul>
+  <li>消息池 6 条 × 每条 2 KB 独立 buffer；<code>MSG_PRIO_HIGH</code>（ACK/控制回复/立即上报/查询结果）优先于 <code>MSG_PRIO_NORMAL</code>（心跳/周期上报）。</li>
+  <li>语义区分 <code>wait_ack</code>：设备主动数据必须等平台回复，<code>共发 3 次 / 单次 10 s</code> 仍无回复才断链重连；设备回复类报文写出即完成，不重发。</li>
+  <li><code>dst</code> 支持 <code>SEND_DST_AUTO(0xFF)</code> 自动选在线网口，或按 0/1 指定 TCP/GSM，保证 ACK 原路返回。</li>
+</ul>
+
+<h3>3. 业务主状态机 <code>APP/Task/src/app.c</code> <span class="tag">99 个函数 / 86 KB</span></h3>
+<ul>
+  <li>主循环顺序：存储标志处理 → 收帧 → 继电器复位（掉电/上电上报）→ 通信发送 → 开关执行 → 网络继电器 → 电磁锁脉冲释放 → 1 s 取时/算内存 → 喂狗。</li>
+  <li>参数集中放在 <code>.RAM_D1</code>：<code>sg_sysparam_t</code>（网络/设备/阈值/OTA/上传）、<code>sg_carema_param_t</code>（6 路摄像机）、<code>sg_comparam_t</code>（心跳 90 s、上报 60 s、Ping 60 s）、<code>sg_tunnel_param_t</code>。</li>
+  <li>存储用按位标志 <code>save_flag_e</code>（设备参数、本机/远端网络、阈值、摄像机、SNMP、RS485、隧道…），由 <code>app_task_save_function()</code> 统一落盘，避免频繁写 Flash。</li>
+</ul>
+
+<h3>4. 采集与告警 <code>det.c</code> / <code>alarm.c</code></h3>
+<ul>
+  <li><code>det</code> 产出统一结构 <code>data_collection_t</code>：温湿度、姿态、6 路摄像机网络状态、主/备网络状态、剩余电流、总电量与分路电量、直流输入电压、按键状态。</li>
+  <li>直流输入按电压自动分档（12/24/48 V，分界 18/36 V），阈值按铅酸电池特性推导：过压 ×1.25、欠压 ×0.875、断电 ×0.5。</li>
+  <li><code>alarm</code> 每 10 ms 判定过压/欠压/过流/漏电/水浸/防雷/箱门/直流异常；上电 3 s 内不判市电，避免开机误报。</li>
+</ul>
+
+<h3>5. 双通道网络</h3>
+<table>
+  <thead><tr><th style="width:170px">通道</th><th>实现</th><th>要点</th></tr></thead>
+  <tbody>
+  <tr><td>有线以太网</td><td><code>Hardware/src/bsp_enet.c</code>、<code>Middlewares/lwip/arch/*</code>、<code>APP/Task/src/eth.c</code></td>
+      <td>LAN8720A RMII；TCP 客户端主通道、UDP 组播、ONVIF（UDP+TCP）、SNMP、Ping 单/多/远程、端口扫描、RTSP；网络复位分协议栈复位与硬件复位两级</td></tr>
+  <tr><td>4G（USB 网卡）</td><td><code>CherryUSB/class/cdc/usbh_rndis.c</code>、<code>usbh_cdc_ecm.c</code>、<code>app/net/usb_ecm.c</code>、<code>gsm_ecm.c</code>、<code>GPRS_ECM.c</code></td>
+      <td>ML307R 经 USB Host 枚举为 RNDIS/ECM 网卡，拿到 DHCP 地址后由 lwIP 走 TCP；RNDIS 不通时本次上电回退 ECM；诊断变量 <code>g_rndis_diag_stage</code> 可在网页查看枚举阶段</td></tr>
+  <tr><td>4G（AT Socket，备用）</td><td><code>APP/Task/src/gsm.c</code>、<code>APP/Driver/src/GPRS.c</code></td>
+      <td><code>configUSE_ECM_COMM=0</code> 时启用，AT 指令建链收发；当前配置未启用</td></tr>
+  <tr><td>内网穿透</td><td><code>APP/Task/src/cam_tunnel.c</code>（100 KB，最大业务文件）</td>
+      <td>常连隧道服务器，按 HTTP 反向代理转发到本机 Web（<code>mode=0</code>）或摄像机 1~6；带请求头改写、响应缓存策略调整、静态资源与视频类型过滤</td></tr>
+  </tbody>
+</table>
+
+<h3>6. 存储布局</h3>
+<table>
+  <thead><tr><th style="width:210px">存储</th><th>介质 / 位置</th><th>内容</th></tr></thead>
+  <tbody>
+  <tr><td>设备身份</td><td>MCU 内部 Flash <code>SECTOR_2</code></td>
+      <td>+0 设备 ID、+16 MAC、+32 电量、+64 隧道令牌（32 B，恢复出厂不清除）</td></tr>
+  <tr><td>参数 + 日志</td><td>外部 SPI Flash（W25Q32，SPI5）littlefs</td>
+      <td>本机/远端网络、设备参数与密码、阈值、摄像机、通信间隔、SNMP OID、RS485、OTA/上传地址、隧道参数；日志按目录+校验+一致性修复管理</td></tr>
+  <tr><td>OTA 包</td><td>SPI Flash 末尾 1 MB；参数末 1 KB</td>
+      <td><code>UPDATA_SPIFLASH_ADDR</code> / <code>UPDATA_PARAM_ADDR</code>，分块 1026 B 写入</td></tr>
+  <tr><td>TF 卡</td><td>SDIO + FatFs</td>
+      <td>抓拍图片、日志文件；<code>sd_task</code> 500 ms 轮询 CD 脚自动重挂载</td></tr>
+  </tbody>
+</table>
+
+<h3>7. 本地 Web 与运维协议</h3>
+<ul>
+  <li><code>web_server</code>：httpd + SSI/CGI，前端固化为 <code>fsdata.c</code>；页面提供无线/有线状态、RNDIS 枚举诊断、参数配置、抓图等。</li>
+  <li><code>onvif</code>：设备信息查询、OSD、Digest 鉴权、SADP 搜索；<code>snmp_udp</code>：摄像机/ONVIF/交换机 OID 取值；<code>rtsp_client</code>、<code>port_scan</code>：摄像机存活与端口探测。</li>
+  <li><code>print</code>：局域网 UDP 调试报文（搜索、查询配置、改 IP/MAC/继电器），供现场工具使用。</li>
+</ul>
+
+<h2>七、功能开关（<code>Include/appconfig.h</code>）</h2>
+<p>所有业务分支由编译开关控制，改行为优先看这里，而不是改代码：</p>
+<table>
+  <thead><tr><th style="width:260px">宏</th><th style="width:70px">当前</th><th>作用</th></tr></thead>
+  <tbody>
+  <tr><td>configUSE_ECM_COMM</td><td>1</td><td>4G 数据通道：1=USB 网卡（ECM/RNDIS），0=AT Socket（gsm.c）</td></tr>
+  <tr><td>configUSE_4G_RNDIS</td><td>1</td><td>4G USB 网卡协议：1=RNDIS，0=CDC-ECM</td></tr>
+  <tr><td>configUSE_ECM_TEST</td><td>0</td><td>仅验证拨号不跑业务；与 ECM_COMM 互斥（编译期 #error）</td></tr>
+  <tr><td>configUSE_MIU / DOOR / KEY_WATER / KEY_SPD / LN_PGND / KEY_PWR</td><td>1</td><td>漏电、箱门、水浸、防雷、零火反接缺地、电源测试按键</td></tr>
+  <tr><td>configUSE_RELAY / BRANCH_PARAM / AC220V_VOLT</td><td>1</td><td>继电器状态、支路电量、市电电气量（V/A/功率/电量）上报</td></tr>
+  <tr><td>configUSE_RS485 / RS485_TRANSPARENT</td><td>1</td><td>单路 485 与透传</td></tr>
+  <tr><td>configUSE_AHT20 / TILT / EXT_FAN / EXT_GPS</td><td>1</td><td>温湿度、倾斜、风扇、北斗定位</td></tr>
+  <tr><td>configUSE_OV5640</td><td>1</td><td>摄像头开机自检</td></tr>
+  <tr><td>configUSE_DRIVER_SELFTEST</td><td>0</td><td>电磁锁点动 + SM4 加密自检（调试用）</td></tr>
+  <tr><td>configUSE_AC220V_COUPLING / DC_IN / KEY_MCB</td><td>0</td><td>本板无对应光耦/未使用</td></tr>
+  </tbody>
+</table>
+
+<h2>八、硬件资源要点</h2>
+<p>完整引脚表见 <code>Doc/03.硬件资源.txt</code>（依据《雅江改进.pdf》，LQFP144）。关键分配：</p>
+<table>
+  <thead><tr><th style="width:130px">功能</th><th>接口 / 引脚</th></tr></thead>
+  <tbody>
+  <tr><td>调试串口</td><td>USART1：PD5 TX / PD6 RX → CH340C（115200）</td></tr>
+  <tr><td>4G 模块</td><td>USART0：PA9/PA10；PWRKEY PD14、RESET PD13、电源 PD10、切卡 PD11；USB HS PB14/PB15</td></tr>
+  <tr><td>以太网</td><td>LAN8720A RMII：REF_CLK PA1、MDC PC1、MDIO PA2、RST PG3、TX PB11~PB13、RX PC4/PC5、CRS_DV PA7</td></tr>
+  <tr><td>SPI Flash</td><td>SPI5：CS PD7、CLK PG13、MISO PG12、MOSI PG14</td></tr>
+  <tr><td>TF 卡</td><td>SDIO：CLK PC12、CMD PD2、CD PA15、DAT0~3 PB4/PA8/PC10/PC11</td></tr>
+  <tr><td>摄像头</td><td>DVP：D0~D7（PC6~PC9/PE4/PD3/PE5/PE6）、HSYNC PA4、PCLK PA6、VSYNC PG9、SCCB PB6/PB7、RST PB9、PWDN PD0</td></tr>
+  <tr><td>计量 / 漏电</td><td>BL0910：SPI3（PE12/PE13/PE14）；BL0942：UART PE1/PE0</td></tr>
+  <tr><td>继电器 8 路</td><td>PE3、PE2、PF2~PF6、PF10</td></tr>
+  <tr><td>RS485</td><td>485_TX PD9 / RX PD8 / RE PD12</td></tr>
+  <tr><td>GPS</td><td>PA11 TX / PA12 RX（bsp_usart5）</td></tr>
+  <tr><td>加密芯片 LKT4305</td><td>SPI4：SCK PF7、MISO PF8、MOSI PF9、CS PC3、RST PC0、BUSY PC2</td></tr>
+  <tr><td>温湿度 / 加速度 / RTC</td><td>AHT20 IIC1 PF1/PF0；LIS3DH PE9/PE8；PCF8563 PG2/PD15</td></tr>
+  <tr><td>指示灯 / 电磁锁</td><td>STATE PE11、LAN PE15、GPRS PB10（低电平点亮）；LOCK_CTRL PB1、LOCK_STATUS PB0</td></tr>
+  </tbody>
+</table>
+
+<h2>九、需要留意的现状（事实核对结果）</h2>
+<div class="note">
+  <ol>
+    <li><code>Doc/01.功能说明.txt</code> 仍是 bootloader 模板（仅 25 行，写"程序名字：bootloader"），与本应用工程不符，目录说明也已过时。</li>
+    <li><code>APP/User/src/start.c:70</code> 注释写"GPS初始化(串口4: TX PC12 / RX PD2)"，实际 <code>bsp_InitUart_GPS()</code> 调用的是 <code>bsp_InitUsart5()</code>（PA11/PA12），注释未随移植更新。</li>
+    <li><code>User/main.c</code> 的 <code>PrintfLogo()</code> 打印 "LQFP100, 240MHz"，本板为 LQFP144/200MHz；该函数当前被注释掉，不影响运行，但会误导排查。</li>
+    <li><code>Hardware/src/bsp_debug.c</code> 顶部保留了两条互相冲突的历史注释（旧："4G 独占 USART0（PB6/PB7 重映射）"；新："4G 改 USART0 PA9/PA10"），以新注释与硬件资源表为准。</li>
+    <li><code>rs485_2.c</code> 未加入 Keil 工程编译（调试口占用了 PC6/PC7 的历史原因），若启用 485-2 需重新分配调试口。</li>
+    <li>编译产物名为 <code>atk_f460.axf/.hex</code>，而工程名是 <code>atk_f527.uvprojx</code>；修改记录 V3.68 提到 <code>main/</code> 与 <code>main_RNDIS/</code> 两个 Output 目录易混淆烧错固件。</li>
+    <li>当前有效迭代版本为 <strong>V3.68（2026-12-04）</strong>，改动主线是 4G USB RNDIS 枚举与网页诊断；<code>SOFT_NO_STR</code> 仍是日期串 1.0.0.20261118，两套版本号需对照修改记录理解。</li>
+  </ol>
+</div>
+
+<h2>十、改动约定（工程强制）</h2>
+<div class="card">
+  <p><code>.cursor/rules/change-log.mdc</code> 要求：任何源码/头文件/配置的实质修改，必须在<strong>被改文件头部</strong>的"修改记录"表末尾追加一行（版本号 8 字符、日期 12 字符、作者 10 字符，默认 <code>zb/zh</code>），并同步写入所属工程 <code>Doc/02.修改记录.txt</code>。因此阅读任一文件头即可知道该文件的改动历史，排查回归优先看这两处。</p>
+</div>
+
+<footer>
+  本文档由代码与工程文档静态梳理得出（未做上板验证）：源码规模、任务优先级、引脚、宏开关均取自当前工作区文件；
+  具体运行行为以实机串口日志与网页状态为准。
+</footer>
+
+</div>
+</body>
+</html>

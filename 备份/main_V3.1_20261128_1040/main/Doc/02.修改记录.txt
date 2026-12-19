@@ -1,0 +1,846 @@
+
+----------------------------------------------------------------------------
+
+2026-11-28 V3.2
+1.修复 4G 起来后大华摄像机(192.168.1.106)搜索不到、print UDP 组播收不到:
+  4G ECM 网卡注册后抢占 netif_default, 组播/广播地址不属于任何子网, lwIP 把 ONVIF 探测包、
+  print 组播包交给 netif_default 发往 4G 网卡, 没有从有线网口发出(海康 SADP 走二层帧不受影响)
+2.lwipopts.h 新增 LWIP_HOOK_IP4_ROUTE 路由钩子; lwip_comm.c 新增 lwip_ip4_route_hook(),
+  组播/广播报文固定走有线网口, 单播路由(平台 4G、摄像机 TCP)保持不变
+3.搜索代码(onvif.c/udp_multicast.c)与参考工程逻辑一致, 本次未改动
+
+----------------------------------------------------------------------------
+
+2026-11-28 V3.1
+1.发送通信逻辑对齐参考工程(雅下-分立式 新平台/main)"一发一收":
+  a)只有设备数据(心跳 0xFF/正常上报 0xE2/异常上报)等平台回复, 用尽重试仍无回复才断链重连;
+  b)设备对平台指令的回复(配置/查询/操作应答)发出即完成, 不再等平台回复, 取消 V3.0 第 3 条
+    "重连后先上报"的改动, 重连后仍只发一次心跳(与参考工程、gsm.c 一致)
+2.send.h send_result_e/app.h 新增 SR_SENT(报文已交给链路写出); gsm_ecm.c、tcp_client.c、gsm.c 在写入
+  成功后上报 SR_SENT, 发送任务据此结束"不等平台回复"的报文(链路层零拷贝异步写, 不能入队即释放缓冲)
+3.send.c 平台回错误(SR_ERROR)/链路发送失败时, 重发到上限后丢弃报文, 不再断链重连
+4.send.c 发送前清除上一条报文遗留的结果通知, 避免平台下发指令时的 SR_OK 让下一条报文"未发先成功"
+5.send.h SEND_RETRY_MAX 3->2, 心跳重试 1->SEND_RETRY_MAX: 连同首发共 3 次, 对应参考工程 COM_SEND_MAX_NUM
+6.说明: V3.0 第 1、2 条(重试真正重发、应答帧不等确认)保留, 本条在其基础上细化为上述规则
+
+----------------------------------------------------------------------------
+
+2026-11-28 V3.0
+1.send.c 修复重试不重发：重入队后未清 g_sending，主循环跳过取队列/重发，重试次数在几毫秒内耗尽(日志
+  cost=10000ms 后紧跟 cost=10005ms)，报文实际只发一遍就断链重连
+2.send.c/send.h/app.c 配置指令的应答帧 wait_ack=0：应答帧本身就是确认，平台不会再回应答的应答；原来等
+  10s 超时后断开重连(日志中平台下发 0xF8 后设备应答无确认 -> 断链)，是断联的触发点
+3.app.c/app.h 新增 app_send_once_report_infor()；gsm_ecm.c 连接成功后改为先上报一帧完整状态(带重试)
+  再按周期心跳，不再只发心跳；现场日志中重连后只发心跳时平台不确认任何报文，导致循环重连
+4.日志分析：上电后 4 帧 0xE2 上报(405~434 字节)和心跳(22 字节)均被平台确认(ack err=1)，665 字节应答
+  也正常，USB 多包发送正常；10:08:46 平台下发 0xF8 后设备应答无确认是断联起点
+
+----------------------------------------------------------------------------
+
+2026-11-28 V2.9
+1.send.c 新增 SEND_DEBUG_TRACE：打印每条报文的发送开始(cmd/长度/通道/剩余重试)、平台应答结果、
+  超时重试、重试耗尽复位 4G 链路，定位"每 10s 重连一次平台"
+2.com.c 平台应答(ACK)处理打印应答错误码
+3.gsm_ecm.c 发送重试耗尽触发重连时打印原因
+4.实测反馈：V2.8 后 USB 发送挂死已消失，日志出现 out nak restart(nptxsts 高字节 0x81 即 FIFO 队列已空)，
+  证实模块 NAK 后内核丢弃了 OUT 数据，重推数据的修改是必要的；但平台仍只在首次连接时确认 3 条报文，
+  之后不再确认，需靠本次打印定位是哪条报文
+
+----------------------------------------------------------------------------
+
+2026-11-28 V2.8
+1.usb_hc_dwc2.c 修复 ECM 发送挂死：OUT 包被模块 NAK 后，原重传只重新置 CHENA，通道变成"开着但等数据"，
+  第一帧大包(488字节)之后所有发送 500ms 超时，平台收不到数据；现改为保存 HCTSIZ -> 冲非周期 TxFIFO ->
+  重写 HCTSIZ -> 使能通道 -> 重新推入同一包数据
+2.usb_hc_dwc2.c OUT 传输超时取消后冲非周期 TxFIFO，避免残留字节被下一帧当成首包发出
+3.usb_hc_dwc2.c 单通道分时补充：有 OUT 排队等通道时，新的 IN 提交先让出 2ms，解决接收线程持续重提 IN
+  导致 OUT 等满 200ms 报 -1(USB_ERR_NOMEM)丢帧
+4.usb_hc_dwc2.c 超时打印附带 HCCHAR/HCTSIZ/GNPTXSTS，OUT NAK 重传前 5 次打印 FIFO 状态，便于现场定位
+5.背景：以上问题导致平台收不到心跳/应答，send.c 10s 发送超时 -> 重试耗尽 -> 断开重连，表现为每 10s
+  重连一次平台；本次未改动 send.c / gsm_ecm.c
+
+----------------------------------------------------------------------------
+
+2026-11-28 V2.7
+1.atk_f527.uvprojx 的 MiscControls 增加 -Wno-gnu-zero-variadic-macro-arguments，消除 CherryUSB
+  usb_log.h 使用 ##__VA_ARGS__ 引起的整屏重复告警
+2.同时增加 -Wno-dollar-in-identifier-extension / -Wno-unreachable-code-break / -Wno-unreachable-code /
+  -Wno-conditional-uninitialized，屏蔽 usbh_core.c/usbh_serial.c/usb_hc_dwc2.c/ff.c 的第三方库告警
+3..clangd 的 Diagnostics.Suppress 增加 gnu-zero-variadic-macro-arguments，编辑器不再对同一宏标黄线
+4.验证：UV4 命令行编译结果 0 Error(s), 0 Warning(s)
+
+----------------------------------------------------------------------------
+
+2026-11-28 V2.6
+1.串口打印精简：CherryUSB 日志级别 INFO->WARNING、关闭 ANSI 颜色；删除 dwc2 中断计数/GAHBCFG/HCDMA 探针/
+  寄存器 dump/复位端口打印、hub 调试打印、usb_ecm 初始化细节、gsm_ecm 逐帧 tx 打印；仅保留 USB 初始化、
+  设备插拔、ECM 链路/平台连接、模块拨号与错误信息
+2.网页“无线网络”页新增：通信模式(USB ECM/AT)、USB连接状态、ECM网卡IP、ECM网关、ECM MAC、USB速率、
+  平台连接状态、平台地址；httpd_ssi.c 对应 JSON 扩展，index.shtml 增加节点并重新生成 fsdata.c
+
+----------------------------------------------------------------------------
+
+2026-11-28 V2.5
+1.gsm_ecm.c 重新应用 V2.4 内容(上次修改被编辑器旧缓冲覆盖)：DNS 兜底、连接失败打印地址/错误码、
+  配置无效不重启模块、网页状态区分是否已连平台
+2.新增发送链路打印：连接成功打印实际服务器 IP:端口，前 20 帧打印 [ECM] tx req/tx ok 字节数，
+  用于区分“应用没把数据交给 ECM”与“数据已写入 TCP 但平台没收到”
+
+----------------------------------------------------------------------------
+
+2026-11-28 V2.4
+1.gsm_ecm.c 连接失败打印目标 IP/端口与错误码；ECM 网卡 DHCP 未下发 DNS 时自动用
+  223.5.5.5/114.114.114.114 兜底，解决 AT 方案可用但 ECM 下域名服务器解析失败的问题
+2.服务器地址/端口未配置(空或 0.0.0.0)不再按连接失败重启模块，仅每 10s 提示，便于定位
+3.网页 4G 状态区分“已连接平台”(TCP 已连服务器)与“4G已连接(未连平台)”(仅拨号成功)
+
+----------------------------------------------------------------------------
+
+2026-11-27 V2.3
+1.ECM 业务文件改名为 gsm_ecm.c/gsm_ecm.h(原 ecm_comm.c/ecm_comm.h)，与 gsm.c 命名对应；
+  函数接口不变(ecm_comm_*)，gsm.h 包含路径与 Keil APP/Task 分组条目同步，旧目标文件已清理
+
+----------------------------------------------------------------------------
+
+2026-11-27 V2.2
+1.新增 configUSE_ECM_COMM 切换宏(0=AT指令Socket 1=USB ECM网卡)；gsm.h 在 ECM 模式下把业务层
+  调用的 gsm_* 接口重定向到 ecm_comm_*，gsm.c 整文件按宏条件编译，原 AT 逻辑一行未改
+2.新增 APP/Task/src/ecm_comm.c 与 inc/ecm_comm.h：在 ECM 网卡上完成服务器连接/收发/重连/
+  模块复位/状态查询，收数据统一喂 com_rx_feed(COM_CH_GSM)，与 AT 方案共用同一套业务解析
+3.usb_ecm.c/h 增加 ECM 网卡就绪/IP/netif 索引查询；GPRS_ECM 增加重启/CCID/CSQ 接口，
+  初始化成功后把 IMEI/CCID/CSQ/IP 同步到 GPRS.c 状态缓存(com.c/print.c 直接取值不受影响)
+4.start.c 的 gsm_task 按 configUSE_ECM_COMM 分派 ECM 任务/AT 任务/拨号验证；uvprojx 增加 ecm_comm.c
+5.已分别以 configUSE_ECM_COMM=1 与 0 全量编译通过，ECM 模式代码 423624 字节
+
+----------------------------------------------------------------------------
+
+2026-11-27 V2.1
+1.修复 app_task 空队列断言(queue.c:1353)：dtu_rx_q 在 dtu_task_function() 内才创建，
+  app_task 优先级更高先运行，RS485 透传分支直接向 NULL 队列取数据后访问野指针导致死机；
+  现改为取数据前先判空，避免与 dtu_task 初始化竞态
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.9
+1.定位 USB 初始化卡死：queue.c:1353 断言是 xQueueReceive 收到 NULL 队列句柄。断言回调改为函数
+  (start.c 的 vAssertCalled)，失败时打印任务名与剩余堆，便于确认是哪个任务、是否内存耗尽
+2.usbh_hub.c 增加 hub 队列/信号量/线程句柄及线程入口打印，接收失败改为延时重试，避免高优先级死循环
+3.usb_osal_freertos.c 的 mq_recv 增加空句柄保护；CONFIG_USBHOST_PSC_STACKSIZE 2048->4096；
+  usb_ecm.c 初始化前后打印剩余堆，确认 usbh_initialize 是否返回
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.8
+1.usb_host.c/usb_host.h 改名为 usb_ecm.c/usb_ecm.h，
+  函数接口不变(usb_host_init/usb_host_is_inited)；Keil 分组内文件名与 gsm.c 包含路径同步
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.7
+1.usb_host.c/usb_host.h 由 APP/Driver 迁入 Middlewares/CherryUSB/app/net，与参考例程(testUSB)的
+  app 目录结构保持一致；Keil 分组改挂到 Middlewares/CherryUSB，新增 app\net 头文件路径
+2.gsm.c 的 usb_host.h 包含路径随之改为中间件路径
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.6
+1.新增 APP/Driver/inc/GPRS_ECM.h：声明 ECM 初始化/状态机/结果查询/断链接口，
+  GPRS_ECM.c 与 gsm.c 改用该头文件，删除 gsm.c 中的 extern 声明
+2.移植 CherryUSB v1.6.1(官方最新发布版)到 Middlewares/CherryUSB：主机栈、CDC-ECM 类、
+  lwIP 网卡适配(platform/lwip)、FreeRTOS OSAL、GD32 DWC2 移植层
+3.新增 APP/Driver/src/usb_host.c 与 inc/usb_host.h：USBHS 主机初始化及设备接入/拔出事件打印，
+  ECM 验证任务在模块上电前先调用 usb_host_init()
+4.usb_glue_gd.c 由 GD32F470 USBFS 适配改为 GD32F527 USBHS：4G 模块接 PB14/PB15(AF12)，
+  CK48M 改由 PLLSAIP 产生 48MHz(手册规定 CK_PLLQ 最高 40MHz)，FIFO 按 1024 words 配置
+5.lwipopts.h 使能 DHCP 与 LWIP_TCPIP_CORE_LOCKING_INPUT，PBUF_POOL_BUFSIZE 改为 1600
+  (CherryUSB 零拷贝收包要求)；ECM 掉线时默认路由回退到有线网卡
+6.Keil 工程 atk_f527.uvprojx 新增 Middlewares/CherryUSB 分组(9 个源文件)与相应头文件路径
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.5
+1.GPRS_ECM.c 参考 GPRS.c 补齐初始化步骤(AT 网络业务除外)：
+  SIM 阶段增加 AT+MCFG="simhot",0 与 AT+ICCID 读取；新增 CFUN 协议栈检查；
+  CEREG 阶段增加 AT+CEREG=2 主动上报；新增 CCLK 时间同步(app_set_current_time)；
+  拨号成功后依次读取 CGMR 型号、CGSN IMEI、CSQ 信号
+2.结构体新增 csq/ccid/imei/model 字段，CSQ 阶段汇总打印卡号/IMEI/型号/信号
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.4
+1.GPRS_ECM.c 管脚初始化逐项对齐 GPRS.c：4G_CTRL 初始电平由 L 修正为 H(与 GPRS_CTRL_H 一致)
+2.SIM 选卡完全沿用 GPRS.c 的 configUSE_EXT_SIM 条件编译逻辑，删除 gprs_ecm_init 中强制 ECM_Sel_H 的覆盖
+3.按实际选卡电平初始化 sim_type 与 sim_switch_cnt(初始为贴片卡时计为已切一次)
+
+----------------------------------------------------------------------------
+
+2026-11-27 V2.3
+1.appconfig.h 新增 configUSE_ECM_TEST(默认1)：4G 验证模式，停用 GPRS.c 的 AT Socket 业务
+2.gsm.c 新增 ecm_test_task_function()：调用 gprs_ecm_init()/gprs_ecm_status_check() 完成 ECM 配置与拨号，
+  成功后打印 net_mode/sim_type/dial_mode/IP 并点亮 4G 灯，之后每 10s 打印一次状态
+3.gsm.h 增加 ecm_test_task_function() 声明
+4.start.c 的 gsm_task 按 configUSE_ECM_TEST 分支：1 跑 ECM 验证任务，0 保持原 AT 方案
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.3
+1.GPRS_ECM.c 初始化阶段增加网络故障切卡：CEREG 注册被拒/连续注册失败、拨号命令连续失败、
+  拨号结果连续失败均触发切卡，策略为 外部插卡->贴片卡->外部插卡(默认)->不再切换
+2.新增 GPRS_ECM_SIM_E 卡类型与 GPRS_ECM_NET_MODE_E 网络模式(AT/ECM)标识，
+  提供 gprs_ecm_get_sim_type()/gprs_ecm_get_net_mode() 查询接口
+3.初始化固定默认外部插卡，两卡均故障后保持外部插卡并报错
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.2
+1.GPRS_ECM.c SIM 检测增加切卡判断：CPIN? 返回 +CME ERROR: 10(未插卡)时翻转 PD11 选择另一张卡，
+  复位模块后重新检测，且只切换一次，避免两卡均缺失时来回翻转
+2.默认仍使用外部插卡，sim_sel/sim_switched 记录当前选卡与切换状态
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.1
+1.GPRS_ECM.c 拨号模式判断提前到通信检测之后，已是 ECM 模式时跳过 APN 下发/模式设置/重启/回读，直接检查 SIM 与网络后拨号
+2.非 ECM 模式仍按原流程配置：设置 mode=1、重启生效、回读确认、下发 APN，再检查 SIM/网络并拨号
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.0
+1.新增 APP/Driver/src/GPRS_ECM.c：参考 GPRS.c 实现 ML307R 4G 模块 GPIO/USART0 初始化与上电流程
+2.新增拨号模式配置状态机：AT+MDIALUPCFG 查询，非 ECM 时设 mode=1 并硬件复位生效，重启后回读确认
+3.新增 APN(CMIOT) 下发、AT+MDIALUP=1,1 拨号及 IPv4/DNS 结果解析，提供 init/status_check/get_result/get_info/dial_down 接口
+4.复用 GPRS.c 的 AT 底座与 gprs_rx 接收链路：本模块与 GPRS.c 的 AT Socket 方案二选一，不可同时初始化
+5.atk_f527.uvprojx 的 APP/Driver 组增加 GPRS_ECM.c，Keil 编译通过(0 Error)
+
+----------------------------------------------------------------------------
+
+2026-11-27 V2.0
+1.新增 Middlewares/FatFs/sd_fs.c/h：读 CD(PA15) 去抖检测 TF 卡插拔，插卡自动识别并挂载、
+  拔卡自动卸载，缓存卡类型/容量/CID/RCA/文件系统类型/簇大小/总空间/已用/剩余/根目录项数
+2.start.c 开机初始化由 DemoFatfs() 改为 sd_fs_init()(原调用会阻塞在串口菜单)，
+  新增 sd_task 每 500ms 调用 sd_fs_poll() 完成在线检测
+3.demo_fatfs.c 挂载/卸载改走 sd_fs.c 统一管理，菜单期间暂停后台刷新，新增 Q 退出菜单
+4.httpd_ssi.c 新增 httpd_ssi_sd_storage_function()，httpd_cgi.c 增加 sdStorage 分支；
+  网页 index.shtml 新增"SD存储"标签页(位置在"服务器"之后、"SNMP配置"之前)，显示卡状态与
+  FATFS 容量信息，fsdata.c 已重新打包
+5.atk_f527.uvprojx 的 Middlewares/FatFs 组增加 sd_fs.c
+6.sd_fs_init() 增加 SDIO 硬件初始化(bsp_InitSDIO)：未插卡时也配置好 SDIO 外设与 CD(PA15) 检测脚，
+  再按插卡状态完成"识别 SD 卡 + 挂载 FatFs"
+
+----------------------------------------------------------------------------
+
+2026-11-27 V1.9
+1.新增 User/demo_fatfs.c、User/demo_fatfs.h：参考 demo_sdio.c 的串口命令菜单方式测试 FatFs，
+  支持挂载与卷信息、列根目录、写 64KB 图案文件、读回校验、追加文本、显示内容、删除文件、
+  512KB 读写测速、格式化(需 Y 确认)，并提供开机自检入口 fatfs_test_init()
+2.文件名用 GBK 字节转义(测试数据.bin / 测试记录.txt)，验证 FF_CODE_PAGE=936 与长文件名
+3.atk_f527.uvprojx 的 User 组增加 demo_fatfs.c
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.8
+1.新增 Middlewares/FatFs（FatFs R0.16 官方源码）：ff.c、ff.h、ffunicode.c、diskio.h 原样引入
+2.新增 Middlewares/FatFs/diskio.c：物理盘 0 对接 sdcard.c 的 sd_read_sectors/sd_write_sectors，
+  disk_ioctl 支持 GET_SECTOR_COUNT/GET_SECTOR_SIZE/GET_BLOCK_SIZE，get_fattime() 读板载 RTC
+3.ffconf.h 改为中文长文件名配置：FF_CODE_PAGE=936、FF_USE_LFN=1(静态BSS缓冲)、FF_USE_MKFS=1
+4.atk_f527.uvprojx 新增 Middlewares/FatFs 组并追加头文件路径 ..\..\Middlewares\FatFs
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.6
+1.sdcard.c 增加 SD_DEBUG_LOG 调试输出(默认1)：初始化时逐条打印 CMD0/CMD8/CMD55/ACMD41/CMD2/CMD3/CMD9/CMD7/CMD13/ACMD6 的返回码，用于定位 err=19 超时发生在哪条命令
+2.demo_sdio.c 自检失败时打印 SDIO_CLKCTL/PWRCTL/STAT 与 RCU_ADDCTL/PLL/APB2EN，便于判断时钟与上电配置
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.5
+1.start.c 开机调用 sd_test_init() 完成 TF 卡自检并打印卡信息/单块读写结果，不创建额外任务
+2.demo_sdio.c/h 拆出 sdMenuLoop()，新增 sd_test_init() 接口，sdSingleBlockTest() 改为返回测试结果；
+  删除 sd_test_task()，交互菜单入口 DemoSdio() 由调用者自行放到已有任务中执行
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.4
+1.start.c 增加 "./Driver/inc/sdcard.h" 引用，TF 卡初始化调用改为 sd_card_init_all()，
+  修复 implicit declaration of function 'sd_init' 警告；sd_init() 仅做协议层初始化(不读 CSD、不选卡)，不能直接读写
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.3
+1.sdcard.c 头文件引用改为 "./Driver/inc/sdcard.h"，修复 Keil 编译报 'sdcard.h' file not found
+  (Keil 包含路径只有 ..\..\APP，没有 APP\Driver\inc)
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.2
+1.新增 User/demo_sdio.c、User/demo_sdio.h：TF卡(SDIO)自检演示，参考 demo_spi_flash.c 采用串口命令菜单，
+  支持卡识别信息、单块/多块读写校验、1KB 数据查看(Z/X 翻页)、1MB 读写测速，入口 DemoSdio()
+2.Keil 工程 atk_f527.uvprojx 的 User 组增加 demo_sdio.c
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.1
+1.sdcard.c 注释格式统一为本项目模板：doxygen 风格的函数说明全部改为"函 数 名/功能说明/形 参/返 回 值"块注释，
+  函数原型声明与 R1/R6/卡状态等分节注释同步改为中文
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.0
+1.新增 Hardware/src/bsp_sdio.c、Hardware/inc/bsp_sdio.h：TF 卡 SDIO 底层驱动，CLK PC12、CMD PD2、DAT0~3 PB4/PA8/PC10/PC11(AF12)、CD PA15，
+  提供引脚与时钟配置、开卡电源、SDIO_CK 分频、1线/4线总线、DMA1_CH3 收发及卡检测
+2.新增 APP/Driver/src/sdcard.c、APP/Driver/inc/sdcard.h：SD 卡协议驱动，参考官方 SDIO 例程移植，底层改调 bsp_sdio.c；
+  新增 sd_card_init_all/sd_read_sectors/sd_write_sectors，命令应答等待增加软件超时防止无卡死等
+3.bsp.h 增加 bsp_sdio.h 引用；Keil 工程 atk_f527.uvprojx 增加 bsp_sdio.c 与 sdcard.c
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.1
+1.lwip_comm.c 先无网线开机、插线补 enet_hard_reset 后重新调用 ethernetif_init 挂接 DMA 描述符，修复插线后网络仍不通
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.3
+1.bsp_enet.c/bsp_enet.h 导出 g_enet_cable_skipped，标记开机无网线导致 PHY 初始化被跳过
+2.lwip_comm.c 链路线程检测到插线且该标记有效时调用 enet_hard_reset() 补做完整初始化，修复先无网线开机再插网不通的问题
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.2
+1.bsp_enet.c 初始化前读取 PHY 链路位判断网线，采用 100x20ms 等待 PHY 建链防止误判；确认未插网线才置 enet_init_status=0，并跳过后续重试
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.1
+1.撤销上一版快速初始化改动：bsp_enet.c、bsp_enet.h、lwip_comm.c 均恢复为修改前状态
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.2
+1.bsp_enet.c 未插网线时用 20x10ms 快速探测 PHY 链路，无链路则按固定100M全双工初始化，避免 enet_init 等待链路超时导致启动缓慢
+2.bsp_enet.h 导出 g_enet_forced_100m；lwip_comm.c 链路线程检测到插线后重新初始化网口，恢复自动协商
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.7
+1.撤销上一版对 lfs_port.c 的改动，文件恢复为与 F460 一致的实现
+2.bsp_spi_bus.c 关闭 USE_SPI_DMA、恢复 USE_SPI_POLL 查询方式；F527 的 SPI5 DMA 移植会导致外置 Flash 读写错乱，
+  引发 littlefs 目录对损坏与 FreeRTOS heap_4 断言
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.0
+1.lfs_port.c prog 回调改为纯页编程并回读校验，不再用 sf_WriteBuffer 触发整扇区擦除，修复 littlefs 元数据对损坏
+2.lfs_port.c 挂载失败时只擦 littlefs 分区而非整片 Flash，避免误删 OTA 区；补齐挂载/打开文件错误返回
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.2
+1.bsp_enet.c ENET 软件复位超时不再调用 Error_Handler 死机，改为打印 RCU_AHB1EN/DMA_BCTL 诊断并交由外层重试
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.3
+1.BL0942_UART.c bl0942_rx_copy_frame() 增加 size 越界防护，超过 sg_bl0942_buff 容量时截断
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.2
+1.BL0942_UART.c 将 bl0942_rx_copy_frame() 改为全局函数，BL0942.h 声明并将 BL0942_RX_LEN 移入头文件
+2.bsp_uart7.c IDLE 中断收到数据后立刻调用 bl0942_rx_copy_frame() 拷贝帧，去掉 work_process 重复拷贝
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.1
+1.bsp_hspi3.c 修正 SPI3 管脚：PE2/PE5/PE6（继电器2/摄像头D6/D7）改为 PE12/PE13/PE14，
+  按硬件资源表接 BL0910 电能计量芯片，AF5 不变
+2.BL0910_SPI.c 硬件 SPI 接口由 HSPI2 改为 HSPI3（bsp_InitHSPI3/HSPI3_Send_Buffer/HSPI3_Transmit_Byte）
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.0
+1.新增 bsp_hspi4.c/.h SPI4 驱动（参考 bsp_hspi3.c）：PF7(SCK)/PF8(MISO)/PF9(MOSI)，AF4；
+  提供 bsp_InitHSPI4/HSPI4_Transmit_Byte/HSPI4_Send_Buffer
+2.bsp_hspi4.c/.h 参考 bsp_hspi0.c 增加 DMA 支持：宏 USE_SPI4_DMA/USE_SPI4_POLL 切换轮询/DMA，
+  新增 HSPI4_Transfer_Buffer()；按用户手册表14-3 配置 SPI4_TX=DMA1_CH4、SPI4_RX=DMA1_CH3，均 SUBPERI2
+3.bsp_hspi0.c 切到 USE_SPI_POLL 轮询模式，让出 DMA1_CH3 供 SPI4_RX 使用（SPI0 本板未接外设）
+2.bsp.h 新增 bsp_hspi4.h 引用；atk_f527.uvprojx 将 bsp_hspi4.c 加入工程编译
+
+----------------------------------------------------------------------------
+
+2026-11-26 V1.8
+1.BL0942_UART.c 临时诊断：bl0942_init() 在 UART7 初始化后循环发送 0x55，用于示波器确认
+  TX(PE1) 是否有波形；验证后须删除该诊断段
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.22
+1.main.h 补充 BL0942.h 引用（与 BL0939/BL0910 等驱动头文件并列），消除 start.c(70) 中
+  bl0942_init 隐式声明警告
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.21
+1.BL0942_UART.c 函数签名与 BL0942.h 统一：write_reg 去掉多余 mode 参数，read_reg 改为
+  uint8_t (uint8_t reg, uint32_t *data) 并返回 1 表示命令已发出，数据仍由中断异步校验
+注：此前 verify 报出的 5 项签名冲突已消除
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.20
+1.BL0942_UART.c 按 BL0942_SPI.c 方式重构数据归类：parse_frame 只做校验与24位解析并返回结果，
+  work_process 在校验通过后按采集项调用 det_set_total_energy_bl0942()
+2.修正原文件中未定义的函数名与寄存器宏：det_set_total_energy→det_set_total_energy_bl0942，
+  V_RMS/I_RMS/WATT/CF_CNT/GAIN_CR 等改为 BL0942_ 前缀的头文件定义名
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.19
+1.bsp_uart7.c 按同构的 bsp_uart3.c 统一风格：USE_UART7_INT 分支内 UART3 残留变量/外设改 UART7，
+  删除行首 Q 笔误，USE_UART7_IDEL 宏顶格
+2.bsp_uart7.c 头注释规范化为版本记录+当前引脚说明，移除写死的115200；uart7_test 字符串长度 12 改 14
+3.bsp_uart7.h 补齐 uart7_send_char() 声明，与其它串口驱动头文件一致
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.18
+1.撤销 bsp_uart7.c/.h 中新增的 uart7_rx_copy_frame()，串口驱动恢复原样
+2.BL0942_UART.c 新增静态函数 bl0942_rx_copy_frame() 封装帧拷贝，work_process 改回 uart7_rx_get_frame() 取帧后调用
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.17
+1.bsp_uart7.c/.h 新增 uart7_rx_copy_frame()：由串口驱动把DMA空闲中断收到的帧拷入调用者缓冲，防止溢出
+2.BL0942_UART.c 接收帧拷贝改调该接口，本文件不再 memcpy；仅当收到4字节回应帧才校验解析
+注：UART7 已启用 USE_UART7_IDEL(DMA接收+空闲中断)
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.16
+1.BL0942_UART.c 恢复本地接收数组 sg_bl0942_buff[4]：中断帧先 memcpy 到数组再校验解析，
+  避免 g_uart7_rx_buff 被串口7下一次接收覆盖
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.15
+1.BL0942_UART.c 参考 BL0910_SPI.c 重构：删除 analysis/repeat/sending_data/send_over/deal_read/get_rec_data 等中间函数，
+  改为 send_cmd 周期触发 + 中断帧在 work_process 内直接校验归类
+2.结构体由6字段精简为4字段(flag/send_cmd/waiting/reg)；等待超时跳过本次，下周期重采
+3.接收改用 uart7_rx_get_frame() 主动取中断帧，保留 UART 异步特性，与 SPI 轮询接收形成适配
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.14
+1.BL0942_UART.c 简化采集状态机：bl0942_data_t 由9字段精简为6字段，checksum 改为函数内局部变量
+2.send/result/overtime 三标志合并为 state(空闲/启动/等待/超时)，auto_cmd/repeat/flag 更名 auto_en/retry/seq
+3.修正 retry 被内部发送函数清零导致失败后无限重试的问题，最多重试5次后结束任务
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.13
+1.BL0942_UART.c 串口由串口3(PD9/PD8) 改串口7：USART7_TX PE1 / USART7_RX PE0(AF8)，更新文件头说明
+2.BL0942_USART_INIT 改 bsp_InitUart7、BL0942_SEND_STR 改 uart7_send_str（原 elec_uart_init/elec_send_str_function 无定义）
+注：该文件当前未加入 MDK 工程编译
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.12
+1.修复链接错误 L6200E：按 GD32F527 User Manual Table 14-3，SPI5 的 DMA 请求为 DMA1 CH5(TX)/CH6(RX)、PERIEN=001(SUBPERI1)；
+  bsp_spi_bus.c 原用 CH3/CH2+SUBPERI3(旧 SPI0 映射)，改为 CH5/CH6+SUBPERI1，中断函数同步改 DMA1_Channel5/6_IRQHandler
+2.撤销上一版对 bsp_hspi0.c 的错误改动(曾把其 DMA 改 CH4/CH0)，恢复原 CH3/CH2 配置
+3.CH5 与 USART0_RX 通道号重叠但 USART0 未使能其中断(超时轮询)；CH6 与 USART5_TX 重叠但 USE_USART5_TX_DMA 未启用，均无新冲突
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.11
+1.按实际接线修正输入分配：防雷 SPD_KEY 由 PF12 改 PF14(INPUT_3)；INPUT_1(PF12)/INPUT_2(PF13) 为两路备用输入
+2.appconfig.h 开关 configUSE_KEY_INPUT3 改 INPUT1；ebtn_APP_Keys.h/.c、ebtn_APP_Event.c 的 INPUT3_KEY 改 INPUT1_KEY(PF12)
+3.INPUT1_KEY/INPUT2_KEY 高电平有效，状态写入 key_s[]，可用 det_get_key_value() 读取
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.10
+1.新增两路通用开关量输入检测 INPUT_2(PF13)/INPUT_3(PF14)，按 Doc/03.硬件资源.txt 命名，未臆造功能名
+2.appconfig.h 加 configUSE_KEY_INPUT2/INPUT3 开关；ebtn_APP_Keys.h 加 INPUT2_KEY/INPUT3_KEY 枚举
+3.ebtn_APP_Keys.c 加 PF13/PF14 管脚宏(高电平有效)与按键表条目；ebtn_APP_Event.c 加对应事件分支，状态写入 key_s[]
+4.KEYS_COUNT 自动+2，key_s[] 数组自动扩容；状态可用 det_get_key_value(INPUT2_KEY/INPUT3_KEY) 读取
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.9
+1.全面核验管脚定义与 Doc/03.硬件资源.txt 的一致性：确认加速度 LIS3DH 与电源测试键仍用旧板管脚
+2.lis3dh_iic.c 模拟IIC 管脚 PE7/PB1 改 PE9(SCL)/PE8(SDA)，同步 hal_lis3dh.c 注释，补文件头修改记录
+3.ebtn_APP_Keys.c PWR_KEY 由臆造的 PF14 改为文档 PWR-TST=PE7；同步按键表注释；appconfig.h 更正 configUSE_KEY_PWR 说明
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.8
+1.bsp_adc.c 删除旧板遗留的 AC_ADC_ENABLE 开关：两路均为交流电压检测，AC 通道(VL_IN/PA3)不再默认关闭；
+  bsp_InitADC() 两路均初始化为模拟输入，Get_Adc_Values(ADC_ACIN) 正常采集通道3
+2.bsp_adc.h 通道枚举注释更正为交流 N线 VN_IN(PA0/IN0)、L线 VL_IN(PA3/IN3)，并补文件头修改记录
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.7
+1.bsp_adc.c 更正注释：PA0(VN_IN)/PA3(VL_IN) 均为交流电压检测(N线/L线)，原误标为"直流输入电压检测/市电检测"
+2.仅更正文件头功能描述、通道注释及两个函数说明；代码与宏名(DC_ADC_*/AC_ADC_*)未改
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.6
+1.查原理图第1页：PA11=USART5_TX、PA12=USART5_RX，GPS(ATGM336H)实际用 USART5 而非 UART4；
+  2026-11-24 误把 GPS 改到 bsp_uart4.c(PA12/PA11)，UART4 外设根本不支持这两个脚，GPS 收不到数据
+2.bsp_uart4.c 恢复原管脚 PC12(TX)/PD2(RX)
+3.bsp_usart5.c 管脚由 PC6/PC7 改 PA11(TX)/PA12(RX, AF8)，作为 GPS 口（调试口已迁 USART1，USART5 空闲）
+4.ATGM336H.c 改调 bsp_InitUsart5/usart5_rx_get_frame/usart5_dma_rx_enable，超时重初始化时钟改 RCU_USART5
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.5
+1.bsp_fan.c fan_test() 循环内两个 dwt_delay_ms(5000) 后各补一行 FeedFwdgt()：
+  原循环不喂狗，12s 看门狗溢出反复复位，表现为程序进不到/待不住测试循环、PG0/PG1 电平测不到稳定翻转
+2.仅加喂狗，未改任何电平逻辑与通道号
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.3
+1.start.c 移除 bsp_Init() 中遗留的 fan_test() 死循环调用：该测试函数 while(1) 阻塞启动流程，
+  导致 bsp_InitFan() 之后的所有初始化(RTC/ADC 等)与任务都跑不到，风扇无法被上层控制
+2.bsp_fan.c 修正 fan_test() 通道号：原传 0/1 均指向风扇1(fan_control_ex 仅 channel==2 为风扇2)，改 1/2
+3.bsp_fan.c 文件头/管脚注释去掉"电磁阀"字样(本文件仅风扇驱动)
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.2
+1.根因：系统未安装 clangd，CodeBuddy 的 clangd-lsp 插件仅以裸命令 clangd 启动，LSP 无法启动
+2.winget 安装 LLVM 23.1.6(含 clangd)，加入用户 PATH；插件 .lsp.json 命令改绝对路径 C:/Program Files/LLVM/bin/clangd.exe
+3..clangd V1.2：加 -fdeclspec/-fms-extensions/-D__value_in_regs= 适配 Keil ARMCC 头文件语法
+4.clangd --check 实测：GPRS.c/bsp_usart0.c 均 real_errors=0，符号定义查找 67/174 处，跳转恢复
+
+----------------------------------------------------------------------------
+
+2026-11-25 V2.1
+1.compile_commands.json 原 directory 指向旧机 F:/debug_2026/...，换机后 clangd 找不到编译命令致无法跳转；
+  按当前工作区 d:/硬件设计/雅江升级/General_Version/main 重新生成(295 个源文件，72 个 include 目录)
+2.generate_compdb.py V1.2：无 arm-none-eabi-gcc 时回退用 Keil ARM Compiler 的 include 作系统头
+  (C:/Keil_v5/ARM/ARMCC/include 等)，避免 stdio.h/stdint.h 未解析
+3..clangd V1.1 补修改记录
+
+----------------------------------------------------------------------------
+
+2026-11-24 V2.0
+1.依 Doc/03.硬件资源.txt 适配雅江改进板(LQFP144)管脚：bsp_usart0.c 4G USART0 由 PB6/PB7 改 PA9/PA10
+2.bsp_debug.c 调试口由 USART5(PC6/PC7) 改 USART1(PD5 TX/PD6 RX, AF7)
+3.bsp_usart2.c 485 TX/RX 保持 PD8/PD9；rs485.c RE 由 PD10 改 PD12
+4.GPRS.c 4G 控制脚 PWRK/NRST/CTRL/SIM-Sel 由 PA0/PC2/PB8/PA8 改 PD14/PD13/PD10/PD11
+5.bsp_led.c 三色灯由 PC10/PC11/PC12 改 PE11/PE15/PB10；bsp_key.c 复位键 PB1 改 PE10
+6.bsp_fwdgt.c 硬件看门狗 WDI 由 PA15 改 PA5；bsp_adc.c 检测通道由 PC0/PC3 改 PA0/PA3(IN0/IN3)
+7.bsp_enet.c ETH_RESET 由 PB10 改 PG3，移除旧板 RMII_RXER(PB0) 配置
+8.bsp_spi_bus.c/bsp_spi_flash.c W25Q32 由 SPI0(PB3/4/5,CS PD2) 改 SPI5(PG13/12/14,CS PD7)
+9.bsp_siic.c AHT20 模拟 IIC 由 PD12/PD11 改 PF1/PF0
+10.bsp_hspi1.c BL0942 SPI 由 PB10/14/15 改 PE12/13/14；bsp_uart4.c 北斗 UART4 由 PC12/PD2 改 PA12/PA11
+11.bsp_relay.c/bsp_relay.h 继电器由 3 路扩为 8 路(PE3/PE2/PF2~PF6/PF10)；bsp_fan.c 风扇改双路 PG0/PG1
+12.ebtn_APP_Keys.c 复位键 PB1 改 PE10，预留检测键按新板 PF11~PF15 修正；appconfig.h 关闭旧板 PC3 光耦市电检测
+13.Doc/03.硬件资源.txt 修正第12节 CH340C 调试串口方向说明
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.31
+1.upload_http.c 上传 deviceSn 的 6 位十六进制由大写改为小写(%06lx)，与上报帧 TID 格式一致，验证服务端是否按小写匹配设备
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.30
+1.com.c TID 相关设备号按 configUSE_DEVICE_TYPE 区分：=1 时用 6 位十六进制(%06x)，=0 时保持十进制(%d)；涉及上报帧 TID、各应答 tid 字段与 CRC 输入
+2.upload_http.c 上传 deviceSn 同样按 configUSE_DEVICE_TYPE 区分：=1 时 6 位十六进制(如 0B2CC3)，=0 时十进制
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.29
+1.upload_http.c start 解析打印改为跳过 HTTP 头输出 body，并打印 api_ok/code/id_ret 中间值，定位 -27 具体原因
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.28
+1.upload_http.c start 应答解析失败时打印服务端原始应答内容，定位 step1 返回 -27(ERR_RESPONSE) 的具体原因
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.27
+1.com.c/upload_gsm.c/upload_lwip.c/upload_http.c 文件上传链路各阶段(命令接收/任务创建/日志准备/连接/start/chunk/finish/结果)增加 [UPLOAD] 进度打印，仅加打印不改逻辑
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.26
+1.httpd_ssi.c 传感器页箱门状态/防雷器状态/水浸状态在功能宏为0时由"不检测"改为"不支持"，与漏电等不支持项显示统一
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.25
+1.alarm.c 直流断电阈值未写入时的兜底值由 1V 改为 DCIN_VALID_MIN_V(6V)，修复 24V 供电断电后残余电压 1~3V 越过 1V 兜底值而不报直流断电
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.24
+1.error.c 市电断电清空故障列表时，保留范围由"仅直流断电"扩大到直流断电/过压/欠压三个码；市电断电期间这三个码仍允许加入，新增 IS_DC_IN_FAULT_CODE 宏统一判断
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.23
+1.error.c 市电断电清空故障列表时，若列表中已有直流输入断电码(ELEC_DC_MAIN_POWER)则一并保留(最多2条)，其余故障码照旧清掉；撤销 alarm.c 侧的补码改动，只改 Error_Set 一个函数
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.22
+1.error.c 撤销清空方式改动，恢复"市电断电后只保留该故障码"的旧逻辑，直流断电码仍不被市电断电码屏蔽
+2.alarm.c 市电断电置码后，若直流输入仍处断电状态则补回 ELEC_DC_MAIN_POWER，避免被列表清空抹掉后不再显示
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.21
+1.error.c 市电断电码不再清空故障列表(去掉 fault_count=1)，改为去重后追加，避免市电断电时把直流断电等已报故障码抹掉
+2.send.c SEND_DEBUG_FRAME 由 1 改为 0，关闭发送帧的调试串口打印，出正式固件
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.20
+1.error.c 故障码列表已有市电断电(ELEC_MAIN_AC)时，直流输入断电码(ELEC_DC_MAIN_POWER)仍允许加入，避免直流断电码被长期屏蔽后不再显示；其余故障码维持旧逻辑
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.19
+1.send.c 新增 SEND_DEBUG_FRAME 开关(默认1)：发送前把 '#' 开头的 ASCII 上报帧打印到调试串口(USART5，115200)，用于抓取上报报文，抓包结束后置0
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.18
+1.httpd_ssi.c BD(北斗)页面纳入 configUSE_EXT_GPS 宏：宏为0时6项显示"不支持"，修复 atgm336h_get_gnss_data 未定义的链接错误(L6218E)
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.17
+1.configUSE_AC220V_VOLT 升级为市电电气量总开关：负责过压/欠压/断电/过流判断、V/A/APOWER/AKW 上报、网页电能页显示
+2.com.c V/A/APOWER/AKW 四个上报字段纳入该宏，宏为0时整段不参与编译
+3.alarm.c 过流判断纳入该宏；过流恢复时补 Error_Clear(ELEC_AC_OVER_C)，修复故障位无法清除
+4.httpd_ssi.c 电能页总电压/电流/功率/电量由该宏控制(支路部分仍由 configUSE_BRANCH_PARAM 控制)，宏为0显示"不支持"
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.16
+1.com.c 上报报文新增 DCV 字段表示直流输入电压(单位V，两位小数)，随 configUSE_DC_IN 开关生效，字段放在 CSQ 之后、MIU 之前
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.15
+1.alarm.c 补箱体倾斜报警：按阈值 angle 判断，超限报 SENSOR_BOX_TILT，回落到 阈值-2° 才恢复，受 configUSE_TILT 控制
+2.httpd_ssi.c 传感器页温度/湿度/姿态/漏电/直流电压按各自功能宏显示，对应宏为 0 时显示"不支持"
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.14
+1.appconfig.h 新增 configUSE_BRANCH_PARAM 支路参数(CHV/CHA/POWER/ELEC 字段)上报开关
+2.com.c 支路参数从 configUSE_RELAY 中拆出，继电器状态与支路参数可分别开关
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.13
+1.bsp_led.c 补 include appconfig.h，configUSE_EXT_LED 真正生效；修正块内不存在的 EXT_PWR_GPIO_PORT/LD_EXT_PWR/ext_power 引用，改为 LD_LAN_EXT/ext_lan
+2.alarm.c 电源告警按判据拆开：configUSE_KEY_PWR 整段受控（含恢复重启），KEY_PWR=0 时改由 configUSE_AC220V_COUPLING(光耦优先)/configUSE_AC220V_VOLT(电压) 判断断电，并新增上电 3s 判断抑制
+3.com.c 485 透传下发纳入 configUSE_RS485_TRANSPARENT 宏，功能关闭时回错误码 0x74，不再静默入队丢弃
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.12
+1.configUSE_MIU 由"仅上报 MIU 字段"扩展为漏电功能总开关：0=不检测不报警也不上报，1=检测报警并上报
+2.alarm.c 漏电预警整段（超阈值报警、断开继电器、恢复上报）纳入 configUSE_MIU 宏，不再新增独立开关
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.11
+1.alarm.c 直流告警状态由共用 dc_volt 拆成 dc_off/dc_over/dc_under 三个独立状态位，
+  修复断电与过压/欠压互相覆盖、过压/欠压故障位清不掉的问题
+2.det.c 直流档位改为首次识别后锁存：候选档位需连续 2s 不变才生效，档位锁定后不再按实时电压重算，
+  输入低于 6V 持续 3s 才解除锁存，避免电池充电/深放电越过 18V/36V 分界导致档位来回跳、阈值自相矛盾
+3.det.h 新增 DCIN_CLASS_SPLIT_12_24/DCIN_CLASS_SPLIT_24_48/DCIN_LOST_RESET_CNT 宏，并补充文件头修改记录
+4.det.c 补 det_task_function 中 det_get_attitude_state_value() 漏写的分号
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.10
+1.appconfig.h 新增 configUSE_DC_IN 宏（直流输入检测/报警总开关），默认 1
+2.alarm.c 直流输入断电/过压/欠压三段报警及 dc_off_v 变量整段纳入该宏
+3.det.c 的 dcin 档位静态变量、det_get_dc_in_voltage_function()、det_dcin_threshold_set_function() 及任务内采集调用纳入该宏
+4.宏为 0 时完全不采集 PC0、不自动改写阈值、不产生直流报警，网页/参数结构保持不变
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.09
+1.GPRS.c 的 SIM 卡检测统一由 appconfig.h 的 configUSE_EXT_SIM 控制，删除临时新增的 GPRS_SIM_DET_AVAILABLE 宏
+2.configUSE_EXT_SIM=1 时定义 GPRS_DET_READ(PE1) 并把 PE1 配置为输入，按检测电平选内/外部卡，同时启用插拔监测
+3.configUSE_EXT_SIM=0 时不编译检测引脚与监测分支（固定选外部卡），不再产生 -Wunreachable-code 警告
+4.appconfig.h 的 configUSE_EXT_SIM 注释补充说明其控制范围
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.08
+1.appconfig.h 新增 configUSE_AC220V_COUPLING 宏（市电光耦检测 PC3 开关），默认 1
+2.ebtn_APP_Keys.h/.c 的 AC220V_KEY 枚举、引脚定义、按键表条目纳入该宏
+3.ebtn_APP_Event.c 的 AC220V_KEY 事件分支纳入该宏
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.07
+1.generate_compdb.py 适配 GD32F527/Cortex-M33：宏改 GD32F527+USE_HAL_DRIVER，目标核改 cortex-m33/fpv5-sp-d16，
+  去掉 clang 不支持的 -fasm-blocks，编译命令改用工具链绝对路径，排除 GD32F4xx 旧目录
+2.重新生成 compile_commands.json（原先指向旧 F460 工程，GD32F470/cortex-m4、包含路径全是 F4xx，
+  导致 clangd 头文件解析失败、函数无法跳转）
+3.新增 main/.clangd：指定编译数据库位置与 arm-none-eabi 目标
+4.main.h 补充 aht20.h / hal_lis3dh.h 引用，消除 det.c 的隐式函数声明
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.07
+1.GPRS.c 新增 GPRS_SIM_DET_AVAILABLE 宏（0=无 SIM 检测引脚），无检测引脚时用 #if 直接编掉内卡分支
+2.gprs_gpio_init_function() 无检测引脚时固定按外部卡并选外部卡，行为与原 GPRS_DET_READ==1 分支一致
+3.gprs_sim_status_monitoring_function() 无检测引脚时不编译卡插拔监测，消除 -Wunreachable-code 警告
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.06
+1.appconfig.h 新增 configUSE_KEY_PWR 宏（12V 适配器/断电检测开关），默认 0（本板未分配该检测输入）
+2.ebtn_APP_Keys.h/.c 恢复 PWR_KEY 按键 ID 与引脚定义（PD0 仅为占位，启用前须按原理图改为空闲 IO）
+3.ebtn_APP_Event.c 恢复 PWR_KEY 按下/释放事件分支，改写按键值供 alarm.c 判断
+4.alarm.c 恢复 12V 断电判断与供电恢复后的清故障分支，均受 configUSE_KEY_PWR 控制；建宏为 0 时逻辑与改动前一致
+
+----------------------------------------------------------------------------
+
+2026-11-23 V1.05
+1.删除 appconfig.h 中 configUSE_DEVIDE_TYPE_DEC 宏定义
+2.com.c、mycJSON.c 条件编译只保留 configUSE_DEVICE_TYPE，删除 DEC 分支
+3.appconfig.h 的 485 改为单端口：configUSE_RS485 置 1，删除 configUSE_RS485_CH2，仅保留端口1(串口2 PD8/PD9/PD10)
+4.恢复 ATGM336H 北斗：start.c 初始化 GPS 串口4，det.c 周期解析 NMEA，com.c 上报 LAT/LNG，httpd_ssi.c 恢复 BD 页面数据
+5.appconfig.h 新增 configUSE_DOOR 箱门状态开关，com.c 的 DS 字段上报受该宏控制
+6.箱门功能整体纳入 configUSE_DOOR：ebtn_APP_Keys.h/.c 恢复 DOOR_KEY(PA11 高有效)，ebtn_APP_Event.c 恢复箱门事件分支，det.c 箱门状态返回实际门磁状态，alarm.c 恢复箱门开报警，httpd_ssi.c 网页箱门图标显示实际开关
+7.485 透传改走唯一端口1：dtu.c 发送改 rs485_send_str，bsp_usart2.c 接收超时中断投递 dtu 队列，bsp_usart5.c 移除端口2 透传接收；start.c 恢复 bsp_InitRelay()/bsp_InitFan() 初始化
+8.bsp_spi_bus.c、bsp_hspi0.c 的 wTransferState 改为 static，消除 L6200E 重复定义；ATGM336H.c 补 stdlib.h
+
+----------------------------------------------------------------------------
+
+2026-11-21 V1.01
+1.system_gd32f527.c 系统时钟选定 200MHz，向量表偏移 0x10000
+2.main.c 注释向量表在线设置，delay_init 改 200MHz，启动打印型号改 GD32F527
+3.sys.h 头文件改引用 gd32f527.h，删除位带宏与 core_cm4.h
+4.bsp_fwdgt.c 软/硬件看门狗开关置 0，硬件 WDI 引脚由 PA0 改 PA15
+5.bsp_rng.c mbedtls_hardware_poll 缩进规整，补齐文件头修改记录
+6.bsp_rtc.c 时钟源改外部 LXTAL，抽出 rtc_clock_source_config()，LSE 起振失败回退 IRC32K
+7.bsp_rtc.h 注释掉未实现的 RTC_Set_AlarmA / RTC_Set_WakeUp 声明
+8.main.c 进入 main() 后打印一行"APP main run!"，确认程序已运行
+
+
+12.bsp_rtc.c 精简 LSE 处理：只起振一次，失败直接切 IRC32K；删除二级驱动重试与停走自检
+
+15.app.c、com.c、det.c、print.c、httpd_cgi.c、httpd_ssi.c 删除 relay_control/relay_get_status 调用，继电器功能停用
+16.com.c 删除 GPS 经纬度字段，httpd_ssi.c 的 BD 数据固定上报 0，det.c/bsp_timers.c 删除 ATGM336H、BL0972 调用
+17.按键只保留复位键，删除 DOOR_KEY/PWR_KEY 相关：事件分支、箱门状态(det.c 固定报 0)、箱门报警与 12V 断电报警(alarm.c)、网页箱门图标固定"不检测"
+18.ebtn_APP_Keys.c 复位键引脚由 PD4 改为 PB1（低电平有效）
+
+
+21.demo_spi_flash.c 测试菜单增加 Q 退出，避免卡在菜单导致后续初始化与任务不执行
+22.dtu_init_function()、RS485_Init() 从 start_bsp_init() 移到 dtu_task_function()：调度器启动前创建队列/信号量会走
+   taskENTER_CRITICAL()，CM4F port 的 uxCriticalNesting 初值 0xaaaaaaaa 使退出时判不到 0，BASEPRI 永久停在 0x20，
+   屏蔽优先级>=2 的全部中断（定时器优先级 6 → TIMER1~6 中断永不进入，g_iRunTime 冻结、HAL_GetTick 停走）
+23.dtu.c 的 dtu_transmit_enqueue() 增加队列为 NULL 时的惰性创建，避免 dtu_task 未初始化就被其它任务调用
+24.gd32f527_enet.h 的 PHY_TYPE 改为 LAN8700、PHY_ADDRESS 改为 0：板上 PHY 为 LAN8720A 且 MDIO 地址为 0
+   （实测 ID1=0x0007/ID2=0xC0F1，地址 1~31 全部读回 0xFFFF），原 DP83848+地址1 使 enet_init() 读写 PHY 全部超时，
+   打印 "Ethernet init failed" 且重试 4 次失败
+25.GPRS.c 引脚按 Doc/03.硬件资源.txt 修正：4G 串口由 USART1(PD5/PD6) 改为 USART0(PB6/PB7 重映射)，
+   PWRK PB7→PA0、NRST PB6→PC2、CTRL PD1→PB8、SIM-Sel PE3→PA8（本板无 SIM-DET，取消 PE1 配置），补齐 GPIOA/B/C 时钟使能；
+   CTRL 驱动 AO3401A(P沟道) 改为低电平上电，断电重启函数极性同步修正；
+   bsp_usart0.c 增加 gprs_rx_notify_from_isr 投递，接收路径与 USART1 版一致
+26.调试打印(bsp_debug.c)由 USART0(PA9/PA10) 改为 USART5(PC6/PC7, AF8)，让 4G 独占 USART0；
+   注意 PC6/PC7 也是 485-2(rs485_2.c) 的引脚，rs485_2.c 未加入工程编译，若以后启用 485-2 需重新分配调试口
+27.GPRS.c 状态机时序修正：GPRS_BOOT/GPRS_INIT 之后补 3s 启动等待，连续 3 次热复位无效改为 PWRKEY 冷启动。
+   原逻辑：复位释放后仅 100ms 即发 AT，30 次超时(约 1.05s)后又回到 GPRS_INIT 复位 → 每约 1.65s 复位一次，
+   ML307R 启动需 3~5s，永远起不来，现象就是"模块一直在复位、完全不应答"
+28.bsp_adc.c 按官方例程 Examples/ADC/ADC0_software_trigger_routine_channel_polling 重写为 F527 库接口
+   (adc_deinit/adc_clock_config/adc_routine_channel_config/adc_software_trigger_enable...)；
+   引脚依 Doc/03.硬件资源.txt：输入电压 PC0(ADC012_IN10)、市电 PC3(ADC012_IN13)，
+   修正原 AC 通道"GPIO 时钟写 GPIOA、端口却是 GPIOC"的错误；
+   去掉 F460 的 DMA 分支，改为软件触发 + 轮询(480 采样周期，带超时保护)，Get_Adc_Values 返回 mV(10 次平均)；
+   bsp_adc.h 增加 ADC_ACIN/Adc_Init 声明，去掉未实现的 ADC_DMA_Config 声明，include 由 "./SYSTEM/sys/sys.h" 改为 <stdint.h>
+29.市电检测改为按键方式：ebtn_APP_Keys.h 增加 AC220V_KEY，ebtn_APP_Keys.c 增加 PC3 引脚定义
+   并在 keys_config_list 中登记（GPIO_PIN_3 / GPIOC / 低电平有效），沿用默认按键参数；
+   ebtn_APP_Event.c 增加 AC220V_KEY 按下事件(det_set_key_value(AC220V_KEY,KEY_EVNT))；
+   bsp_adc.c 的 AC 通道代码保留，但用 AC_ADC_ENABLE=0 关闭 PC3 的模拟配置，
+   Get_Adc_Values(ADC_ACIN) 直接返回 0（不再采集通道13）
+30.det.c 增加 det_get_dc_in_voltage_function()：由 PC0 的 ADC 值换算直流输入电压(V，保留2位小数)，
+   分压比用宏 DC_IN_DIV_NUM/DC_IN_DIV_DEN = 5049/249 ≈ 20.2771(24.9 对 (240+240+24.9))，满量程约 66.91V；
+   结果存入 data_collection_t.dcin_voltage，在 det_task_function 里周期调用
+31.Web 传感器界面增加"直流电压(V)"：index.shtml 的 sensorCollection 节点末尾加一行，
+   httpd_ssi.c 的 httpd_ssi_sensor_data_collection_function 在 JSON 数组末尾追加 sg_datacollec_t.dcin_voltage
+   （前端按位置 s[i]->nodes[i][1] 对应，新项只能加在末尾）；用 makefsdata.exe 重新生成 fsdata.c
+32.det.c 增加直流输入档位识别与阈值自动设定：检测到直流输入(≥6V)持续 2s 后，按 18V/36V 分档
+   识别 12/24/48V 系统，按铅酸参数写入 sg_sysparam_t.threshold.dc_volt_max/dc_volt_min
+   (过压 2.5V/单体=额定×1.25 → 15/30/60V，欠压 1.75V/单体=额定×0.875 → 10.5/21/42V)；
+   阈值变化时置 SAVE_FLAG_THRESHOLD 由保存任务写 flash(值未变不重复擦写)；
+   app.h 的 struct threshold_params 末尾新增 dc_volt_max/dc_volt_min 两个字段(市电 220V 的 volt_max/volt_min 不受影响)；
+   save.c 的 save_read_default_threshold_parameter() 补这两个字段的默认值 0，
+   save_read_threshold_parameter() 增加长度判断：读到旧版短文件时同样把这两个字段补 0；
+   相关宏(分压系数/档位/系数)已移到 det.h
+33.alarm.c 增加直流输入告警：error.h 新增错误码 ELEC_DC_MAIN_POWER(0x10110000 直流电压断电)、
+   ELEC_DC_OVER_V(0x10310000 直流电压过高)、ELEC_DC_LOW_V(0x10410000 直流电压过低)；
+   判定用 dc_volt_off(断电)、dc_volt_max(过压)、dc_volt_min(欠压)三个参数，
+   写法与市电过/欠压一致：阈值为0不处理，故障置位/恢复清位，用 elec_error/elec_normal 的
+   0x0100(断电)、0x40(过压)、0x80(欠压)，状态变化才上报；已判断电时不重复报欠压；不动作继电器
+34.Web 阈值设置页增加 3 个直流参数：直流高压(V)、直流低压(V)、直流断电(V)
+   index.shtml 的 ThresholdData 节点末尾加 bi/bj/bk 三行；httpd_cgi_ssi.c 的 ppcTAGs 注册这三个标签；
+   httpd_ssi_threshold_seting_function() 的 JSON 末尾追加 dc_volt_max/dc_volt_min/dc_volt_off；
+   httpd_cgi.c 的 setting_threshold_parameter_function 增加 bi/bj/bk 解析，在 bk(最后一项)处统一保存；
+   threshold_params 新增 dc_volt_off(直流断电阈值)，det.c 识别档位时一并写入(额定×50% = 6/12/24V)，
+   alarm.c 用 dc_volt_off 判断电(参数为 0 时按 1V 处理，即输入为 0 必然判断电)；save.c 补默认值与读长度判断；
+35.按 F460(方云改版)工程恢复 appconfig.h 中被删除的功能开关及相关代码：
+   configUSE_KEY_WATER/SPD/MCB/LN_PGND、configUSE_AHT20/TILT/CHIP_ORIENTATION、configUSE_SUN_POWER、
+   KEY_MCB_COUPLING/METRIC_CHIP；ebtn_APP_Keys.h/.c 恢复 WATER_KEY(PE8)/SPD_KEY(PC8)/MCB_KEY(PD15) 及登记，
+   ebtn_APP_Event.c 恢复三个按键事件；det.c 恢复 det_get_water_status()/det_get_attitude_state_value()/
+   det_get_temphumi_function()(AHT20 每 2s 读取)；error.h 恢复 ELEC_AC_MCB/ELEC_GROUND_FAULT/ELEC_AC_LN_FAULT 与
+   SENSOR_TEMP_*/HUMI_*/BOX_TILT/WATER_LEAK/SPD_FAULT；alarm.c 恢复水浸/防雷传感器报警与空开报警(位用 0x0200)；
+   httpd_ssi.c 恢复 spd/water 状态显示(不再固定"不检测")；com.c 上报恢复 WATER 字段；
+   start.c 恢复 aht20_init()/hal_lis3dh_init() 调用；太阳能(configUSE_SUN_POWER)相关代码按要求不恢复
+36.删除 configUSE_POWER_DC 相关代码：appconfig.h 去掉"输入电源类型"宏定义及注释，
+   alarm.c 去掉 ALARM_LOW_VOLTAGE 的 #if/#else/#endif 分支，固定为 50(交流市电 220V 掉电判定)
+37.按 F460 补齐缺失件并给 RELAY 上报加宏开关：
+   拷入 Hardware/src/bsp_siic.c、Hardware/inc/bsp_siic.h(模拟 IIC：SCL=PD12 / SDA=PD11)，
+   bsp.h 增加 #include "bsp_siic.h"；Keil 工程 APP/Driver 组加入 aht20.c，Hardware 组加入 bsp_siic.c；
+   alarm.c 恢复温度高(0x0100)/温度低(0x0200)/湿度高(0x0400) 告警块(受 configUSE_AHT20 控制)；
+   appconfig.h 新增 configUSE_RELAY / configUSE_MIU(0=不上报 1=上报)，com.c 的 RELAY、MIU 字段按对应宏开关；
+   Keil 工程新增 Middlewares/lis3dh 分组，加入 hal_lis3dh.c/lis3dh_driver.c/lis3dh_iic.c/lis3dh_spi.c
+   (configUSE_TILT=1 时需要，否则 hal_lis3dh_init/LIS3DH_GetAngle 链接不到)
+38.ebtn_APP_Event.c 的 AC220V_KEY 增加 ONRELEASE 处理：市电失电(光耦输出电平回高)时
+   det_set_key_value(AC220V_KEY,KEY_NONE)；原来只有 ONPRESS，而 AC220V_KEY 不像 RESET_KEY 会被 det 自动清除，
+   导致市电断掉后 key_s[AC220V_KEY] 一直停留在 KEY_EVNT
+   用 makefsdata.exe 重新生成 fsdata.c
+   39.appconfig.h 新增 configUSE_AC220V_VOLT(0=不检测 1=检测)：控制 alarm.c 中用交流电压值判断的四段告警
+    —— 市电断电(ELEC_MAIN_AC)、适配器故障(ELEC_ACDC_MODULE)、市电过压(ELEC_AC_OVER_V)、
+    市电欠压(ELEC_AC_LOW_V)，整体包在 #if (configUSE_AC220V_VOLT == 1) 内(含 2s 后重开继电器)；
+    置 0 后不再读 det_get_total_energy_handler(ENERGY_VOLTAGE) 判断，过流/漏电/直流告警不受影响
+
+----------------------------------------------------------------------------
+
+2026-06-10 V1.00
+1.初始版本
+
+----------------------------------------------------------------------------
+
+1、解决设备正常上报时，无法接收到平台响应数据问题；(平台下发指令错误)
+2、解决无线升级或时，无线模块意外重启导致升级失败的问题；（添加网络检测，网络正常时再连接）
+3、解决无线升级或上传文件时，发送心跳包，导致升级失败；（AT指令和接收数据接收错位）
+4、解决收到指令后，设备响应速度慢的问题；（发送数据失败会重发，导致指令运行延后）
+5、解决有线TCP连接失败后，无法在重连的问题；（任务创建失败）
+6、解决所有自删除任务的问题：删除后无法新建；
+7、远程ping，平台无法及时更新；
+8、上报日志后，平台无法显示；
+9、向平台发送数据时，旧数据可能会被新命令数据覆盖；
+10、平台下发命令后，解析、回传时间过长；
+11、新程序中，查询指令会连续收到3次回复信息；
+12、
+
+

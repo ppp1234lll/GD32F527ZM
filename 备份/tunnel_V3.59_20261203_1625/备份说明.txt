@@ -1,0 +1,17 @@
+备份时间: 2026-12-03 16:25
+备份版本: V3.59（4G 隧道提速改动前的原始文件）
+来源目录: E:\硬件设计\雅江升级\General_Version
+内容: 只备份本次隧道优化会改到的文件（不是整包）：
+  main\APP\Task\src\cam_tunnel.c
+  main\APP\Task\inc\cam_tunnel.h
+  main\Doc\02.修改记录.txt
+  main\Middlewares\CherryUSB\class\cdc\usbh_cdc_ecm.c / .h
+  main\Middlewares\CherryUSB\platform\lwip\usbh_lwip.c
+  main\Middlewares\lwip\arch\lwipopts.h
+  Tools\tunnel\tunnel_server.py / tunnel_mock_device.py
+  Tools\tunnel\部署手册.md / 服务器平台功能需求.md
+
+回滚方法（不加 /MIR，避免误删 Output 等目录）:
+  robocopy "E:\硬件设计\雅江升级\General_Version\备份\tunnel_V3.59_20261203_1625\main" "E:\硬件设计\雅江升级\General_Version\main" /E
+  robocopy "E:\硬件设计\雅江升级\General_Version\备份\tunnel_V3.59_20261203_1625\Tools" "E:\硬件设计\雅江升级\General_Version\Tools" /E
+然后重新用 Keil 编译目标 atk_f527（命令：UV4.exe -r main\Projects\MDK-ARM\atk_f527.uvprojx -j0 -o build.log）。

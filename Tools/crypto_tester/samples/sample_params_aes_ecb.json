@@ -1,0 +1,11 @@
+{
+  "enable": true,
+  "alg": "AES",
+  "mode": "ECB",
+  "key_hex": "31323334353637383930616263646566",
+  "iv_hex": "00000000000000000000000000000000",
+  "rsa_n_hex": "",
+  "rsa_e_hex": "",
+  "rsa_d_hex": "",
+  "auto": false
+}

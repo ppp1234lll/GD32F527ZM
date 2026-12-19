@@ -1,0 +1,8 @@
+备份时间: 2026-12-03 07:50
+备份版本: V3.53（修复 P0 / P1 前）
+来源目录: D:\硬件设计\雅江升级\General_Version\main
+固件镜像: firmware/atk_f460.{axf,hex,map,htm}（2026-12-02 18:56 V3.53 构建产物）
+
+回滚方法（不加 /MIR，避免误删 Output 等目录）:
+  robocopy "D:\硬件设计\雅江升级\General_Version\备份\main_V3.53_20261203_0750\main" "D:\硬件设计\雅江升级\General_Version\main" /E
+然后重新用 Keil 编译目标 atk_f527。

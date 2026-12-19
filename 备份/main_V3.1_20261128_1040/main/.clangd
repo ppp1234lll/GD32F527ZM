@@ -1,0 +1,38 @@
+# clangd 配置：GD32F527 (Cortex-M33) + Keil MDK 工程
+#
+# 修改记录:
+#   V1.0  2026-11-23  zb/zh  初始：指定编译数据库位置、arm-none-eabi 目标，屏蔽驱动参数告警
+#   V1.1  2026-11-25  zb/zh  换机后 compile_commands.json 路径失效致无法跳转，按当前工作区重生成；
+#                           generate_compdb.py 无 GCC 时回退 Keil ARM Compiler 系统头
+#   V1.2  2026-11-25  zb/zh  加 -fdeclspec/-fms-extensions/-D__value_in_regs= 适配 Keil ARMCC 头文件语法，
+#                           clangd --check 实测 real_errors=0，符号跳转正常
+#   V1.3  2026-11-28  zb/zh  Suppress 增加 gnu-zero-variadic-macro-arguments，屏蔽 usb_log.h 变参宏告警
+#
+# compile_commands.json 由 generate_compdb.py 生成，工程增删文件/改包含路径后重新生成：
+#   cd main
+#   py generate_compdb.py --root . --gcc "<Arm GNU Toolchain>/bin/arm-none-eabi-gcc.exe"
+#
+# 说明：源码按 GCC 分支解析（未定义 __CC_ARM），与工程 FreeRTOS portable/GCC 移植层一致。
+CompileFlags:
+  CompilationDatabase: .
+  Add:
+    - --target=arm-none-eabi
+    # Keil ARMCC 头文件用 __declspec 等 MS 扩展语法，clang 默认禁用会报大量错误并中断索引
+    - -fdeclspec
+    - -fms-extensions
+    # Keil ARMCC 专有关键字，clang 不识别；定义为空以解析 CMSIS/core_cm 头文件
+    - -D__value_in_regs=
+  Remove:
+    - -fasm-blocks
+
+Diagnostics:
+  Suppress:
+    - unknown-warning-option
+    - drv_unknown_argument
+    - ms_attributes_not_enabled
+    - fatal_too_many_errors
+    # CherryUSB usb_log.h 用 ##__VA_ARGS__ GNU 扩展，clangd 对每处展开刷告警
+    - gnu-zero-variadic-macro-arguments
+
+Index:
+  Background: Build

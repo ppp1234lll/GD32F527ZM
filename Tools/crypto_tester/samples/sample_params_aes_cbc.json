@@ -1,0 +1,11 @@
+{
+  "enable": true,
+  "alg": "AES",
+  "mode": "CBC",
+  "key_hex": "31323334353637383930616263646566",
+  "iv_hex": "000102030405060708090a0b0c0d0e0f",
+  "rsa_n_hex": "",
+  "rsa_e_hex": "",
+  "rsa_d_hex": "",
+  "auto": false
+}

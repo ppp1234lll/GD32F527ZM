@@ -1,0 +1,28 @@
+# 4G 隧道服务器 systemd 服务单元（Tools/tunnel，配套 tunnel_server.py V2.2）
+#
+# 安装（服务器上，假设脚本放在 /opt/tunnel）:
+#   cp /opt/tunnel/tunnel.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now tunnel
+#   systemctl status tunnel --no-pager && journalctl -u tunnel -n 30 --no-pager
+#
+# 端口和 token 都在同目录的 run_server.sh 里改，本文件不含密码；换 token、换端口都不用动这里。
+# 用 /bin/bash 调 run_server.sh：不依赖文件的可执行位，scp 上传后不用再 chmod。
+# 设备每 15 秒收一次 PING、60 秒没有 PONG 就被服务器断开；服务重启后设备约 5 秒自动重连。
+
+[Unit]
+Description=4G camera tunnel server (tunnel_server.py)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/tunnel
+ExecStart=/bin/bash /opt/tunnel/run_server.sh
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

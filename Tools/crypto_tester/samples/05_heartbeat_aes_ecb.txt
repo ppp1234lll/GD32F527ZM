@@ -1,0 +1,3 @@
+# 示例：AES-128-ECB 加密的心跳二进制帧（cmd=0xFF）
+# 解密后为 0F0F 11 0403 000001 FF 00000000 00000000 01 01 B2 FFFF
+Kxkr++iIPe5lBTOqMCpddlhszEo8IhSxCNpRqwPRDls=

@@ -1,0 +1,4 @@
+# 示例：RSA-1024 PKCS#1 v1.5 加密的普通上报（按 k-11=117 字节分块）
+# 参数文件：sample_params_rsa1024.json（含 N/E/D，工具用它解密）
+# 设备端只填 N/E；D 只留在平台侧
+ZBqaIFI8XkO+uh4r0jePqMlfojVq6wQvbB/VSIhxTezTK95249mpTn/l8aLOeinAH0ZwZjIPixjOmM9Dm3yJoBg7nCwYtr/NoKTG8aCh4JjCxz1nJevuKWe005WviYSqM9kL4UpVcRtsjV5UmEqbZCDeRpB1OLgARnmu1UggCstQM/gAV3GjTocFQYzF8Oe5SusLZXoFbSzLZbA2LEzvGtUOgecQBpLcOkHkfsCWQV8Haht7h+9z5FMamqlrk9B4ypUn/0c13ayu9wPLoB84zy87vDSXlFDXR+oiPTGPILnxiiJxgJS6jG7NqQPKizVZJYs2c+WgJjOylR8A55E4JQ==

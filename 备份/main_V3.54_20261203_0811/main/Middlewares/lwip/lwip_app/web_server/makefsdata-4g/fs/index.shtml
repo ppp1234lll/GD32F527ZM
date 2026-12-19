@@ -1,0 +1,1244 @@
+
+<!-- 修改记录: V1.2 2026-11-27 zb/zh 新增"SD存储"标签页(btntype=sdStorage)，显示卡状态与 FATFS 容量信息 -->
+<!-- 修改记录: V1.3 2026-11-27 zb/zh "SD存储"标签页位置调整到"服务器"之后、"SNMP配置"之前 -->
+<!-- 修改记录: V1.4 2026-11-28 zb/zh 新增"4G隧道"标签页(btntype=tunnelSetting)：服务器地址/端口/令牌/摄像机地址配置与保存、运行状态只读显示与刷新 -->
+<!-- 修改记录: V1.5 2026-11-28 zb/zh "4G隧道"页"摄像机地址/端口"改为"转发目标(本机填127.0.0.1)/转发目标端口" -->
+<!-- 修改记录: V1.6 2026-11-28 zb/zh "4G隧道"页新增"转发模式"下拉(本机web/摄像机)，同一时间只转发一个目标 -->
+<!-- 修改记录: V1.7 2026-11-30 zb/zh "4G隧道"页删除"转发模式/摄像机地址/摄像机端口"(转发目标自动=本机web+已配置摄像机)，新增只读"转发目标"列表；隧道状态在有摄像机连不上时提示"摄像机IP不通" -->
+<!-- 修改记录: V1.8 2026-11-30 zb/zh "4G隧道"页只读"转发目标"列表改回下拉(本机web/摄像机1~6, 点"保存"生效, 隧道8080端口按它转发)；新增只读"远程切换地址"(http://服务器:8080/__tunnel/，选了摄像机后用它切回本机web)；去掉转发目标行的650px加宽，页面恢复统一排版 -->
+<!-- 修改记录: V1.9 2026-11-30 zb/zh 按最终方案删除 V1.8 自行加入的"远程切换地址"行(远程切换页已删除)，隧道页恢复 8 项 -->
+<!-- 修改记录: V2.0 2026-12-01 zb/zh 新增"拍照测试"标签页(btntype=cameraPhoto)：OV5640 拍照、图片显示与下载 -->
+<!-- 修改记录: V2.1 2026-12-01 zb/zh 拍照页增加"最新文件"(SD卡路径)，下载文件名取最新照片时间戳 -->
+<!-- 修改记录: V2.2 2026-12-02 zb/zh "传感器"页末尾增加"电磁锁"状态显示 -->
+<!-- 修改记录: V2.3 2026-12-02 zb/zh 新增"加密配置"页：使能/算法/模式/密钥/IV/RSA参数配置与芯片状态显示 -->
+<html lang="zh-CN">
+    <head>
+        <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+        <style>
+            .flex{
+                flex-flow:row wrap;
+                display: flex;
+                width: 100%;
+                height: 100%;
+            }
+            *{
+                margin: 0;
+                padding: 0;
+                box-sizing:border-box;
+                cursor: pointer;
+
+            }
+            .switch {
+                position: relative;
+                display: inline-block;
+                width: 60px;
+                height: 34px;
+                margin-left: 10px;
+            }
+            .switch input {display:none;}
+
+            .slider {
+                position: absolute;
+                cursor: pointer;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                background-color: #ccc;
+                -webkit-transition: .4s;
+                transition: .4s;
+            }
+
+            .slider:before {
+                position: absolute;
+                content: "";
+                height: 26px;
+                width: 26px;
+                left: 4px;
+                bottom: 4px;
+                background-color: white;
+                -webkit-transition: .4s;
+                transition: .4s;
+            }
+
+            input:checked + .slider {
+                background-color: #2196F3;
+            }
+
+            input:focus + .slider {
+                box-shadow: 0 0 1px #2196F3;
+            }
+
+            input:checked + .slider:before {
+                -webkit-transform: translateX(26px);
+                -ms-transform: translateX(26px);
+                transform: translateX(26px);
+            }
+
+            /* Rounded sliders */
+            .slider.round {
+                border-radius: 34px;
+            }
+
+            .slider.round:before {
+                border-radius: 50%;
+            }
+            .nav{
+                font-size: 40px;
+
+            }
+            .blue{
+                background: #00f9;
+            }
+            button{
+                padding: 10px;
+                width: 300px;
+
+            }
+            #content{
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                padding-top: 20px;
+                overflow-y: auto;
+            }
+
+            #loginshado{
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+
+                padding-top: 100px;
+                width: 100%;
+                height: 100%;
+                background: #000f;
+                position: fixed;
+                display: flex;
+            }
+            #login{
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                background: #fff;
+                width: 600px;
+                height: 400px;
+                justify-content: center;
+            }
+            .from {
+                display: flex;
+                margin: 20px 0;
+                width: 330px;
+
+            }
+
+            .from span{
+                min-width: 120px;
+                text-align: left;
+                white-space: nowrap;
+            }
+            input,select {
+                width: 200px;
+                height: 30px;
+                margin-left: 2%;
+                padding-left: 5px;
+                border-radius: 3px;
+                border: 1px solid #919191;
+            }
+            .va-table{
+                width: 70%;
+                overflow-x: auto;
+                padding: 10px 20px 20px;
+                margin: 0 auto;
+            }
+            .va-grid{
+                display: grid;
+                grid-template-columns: 110px repeat(4, minmax(150px, 1fr));
+                column-gap: 28px;
+                row-gap: 22px;
+                width: 100%;
+                margin: 0;
+                align-items: center;
+            }
+            .va-head{
+                font-size: 20px;
+                color: #000;
+                text-align: center;
+                white-space: nowrap;
+            }
+            .va-side{
+                font-size: 18px;
+                text-align: left;
+                white-space: nowrap;
+            }
+            .va-input{
+                width: 100%;
+                height: 30px;
+                margin-left: 0;
+            }
+            .camera-user-table{
+                width: 70%;
+                overflow-x: auto;
+                padding: 10px 20px 20px;
+                margin: 0 auto;
+            }
+            .camera-user-grid{
+                display: grid;
+                grid-template-columns: 110px repeat(3, minmax(180px, 220px));
+                column-gap: 28px;
+                row-gap: 22px;
+                width: max-content;
+                margin: 0 auto;
+                align-items: center;
+            }
+            .camera-user-head{
+                font-size: 20px;
+                color: #000;
+                text-align: center;
+                white-space: nowrap;
+            }
+            .camera-user-side{
+                font-size: 18px;
+                text-align: left;
+                white-space: nowrap;
+            }
+            .camera-user-input{
+                width: 180px;
+                height: 30px;
+                margin-left: 0;
+            }
+            .snmp-oid-table{
+                width: 90%;
+                overflow-x: auto;
+                padding: 10px 20px 20px;
+                margin: 0 auto;
+            }
+            .snmp-oid-section{
+                margin-bottom: 16px;
+            }
+            .snmp-oid-section-title{
+                font-size: 18px;
+                font-weight: bold;
+                color: #333;
+                border-bottom: 2px solid #3b82f6;
+                padding-bottom: 4px;
+                margin-bottom: 10px;
+            }
+            .snmp-oid-grid{
+                display: grid;
+                grid-template-columns: 90px 180px 90px 180px;
+                column-gap: 12px;
+                row-gap: 10px;
+                align-items: center;
+            }
+            .snmp-oid-label{
+                font-size: 14px;
+                text-align: right;
+                white-space: nowrap;
+            }
+            .snmp-oid-input{
+                width: 170px;
+                height: 28px;
+                font-size: 13px;
+                padding-left: 4px;
+                border: 1px solid #919191;
+                border-radius: 3px;
+            }
+            .param-table{
+                width: 80%;
+                padding: 10px 20px 20px;
+                margin: 0 auto;
+            }
+            .param-grid{
+                display: grid;
+                grid-template-columns: repeat(2, minmax(300px, 1fr));
+                column-gap: 30px;
+                row-gap: 16px;
+                width: 100%;
+            }
+            .param-item{
+                display: flex;
+                align-items: center;
+            }
+            .param-name{
+                min-width: 140px;
+                text-align: right;
+                white-space: nowrap;
+                font-size: 16px;
+            }
+            .param-value{
+                flex: 1 1 0;
+                min-width: 0;
+                height: 30px;
+                margin-left: 8px;
+                padding-left: 6px;
+                border: 1px solid #919191;
+                border-radius: 3px;
+                background: #f7f7f7;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="app" class="flex">
+            <div style="width:100%;height: 7%;border-bottom: 1px solid #000;align-items: center;display: flex;">
+                <h1 style="margin-left: 10px;">数据采集<h1>
+            </div>
+            <div style="width: 15%;height: 86%;border-right: 1px solid #000; overflow-y: auto;" id="nav"></div>
+            <div style="width: 85%;height: 86%;" id="content"></div>
+
+
+            <div style="width: 100%;height: 7%;border-top: 1px solid #000;align-items: center;display: flex;justify-content:space-between;">
+                <h1><h1>
+                <h2 style="margin-left: 40px;color: red;"> </h2>
+            </div>
+            <div id="loginshado">
+                <div id="login"></div>
+
+            </div>
+        </div>
+    </body>
+    <script>
+        var loopTime=2000
+        var modelChangePassword={
+            divid:"login",
+            btntype:"changePassword",
+            nodes:[
+                ["修改密码","","password"]
+            ],
+            btns:[
+                ["修改","changePassword"]
+            ]
+        }
+        var model=[
+            {
+                divid:"login",
+                btntype:"loginInit",
+                nodes:[
+                    ["账号","","username"],
+                    ["密码","","password"]
+                ],
+                btns:[
+                    ["登陆","login"]
+                ]
+            },
+            {
+                label:"系统参数",
+                divid:"content",
+                btntype:"systemStatus",
+                nodes:[
+                    ["硬件型号","",'no3'],
+                    ["软件版本号","",'no2'],
+                    ["终端序列号","",'no1'],
+                ],
+            },
+            {
+                label:"电量",
+                btntype:"VACollection",
+                divid:"content",
+                nodes:[
+                    ["总电压(V)","",'vol'],
+                    ["总电流(mA)","",'cur'],
+                    ["总功率(W)","",'power'],
+                    ["总用电量(Wh)","",'elec'],
+                    ["通道1电压(V)","",'vol1'],
+                    ["通道1电流(mA)","",'cur1'],
+                    ["通道1功率(W)","",'power1'],
+                    ["通道1用电量(Wh)","",'elec1'],
+                    ["通道2电压(V)","",'vol2'],
+                    ["通道2电流(mA)","",'cur2'],
+                    ["通道2功率(W)","",'power2'],
+                    ["通道2用电量(Wh)","",'elec2'],
+                    ["通道3电压(V)","",'vol3'],
+                    ["通道3电流(mA)","",'cur3'],
+                    ["通道3功率(W)","",'power3'],
+                    ["通道3用电量(Wh)","",'elec3'],
+                    ["通道4电压(V)","",'vol4'],
+                    ["通道4电流(mA)","",'cur4'],
+                    ["通道4功率(W)","",'power4'],
+                    ["通道4用电量(Wh)","",'elec4'],
+                    ["通道5电压(V)","",'vol5'],
+                    ["通道5电流(mA)","",'cur5'],
+                    ["通道5功率(W)","",'power5'],
+                    ["通道5用电量(Wh)","",'elec5'],
+                    ["通道6电压(V)","",'vol6'],
+                    ["通道6电流(mA)","",'cur6'],
+                    ["通道6功率(W)","",'power6'],
+                    ["通道6用电量(Wh)","",'elec6'],
+                    ["通道7电压(V)","",'vol7'],
+                    ["通道7电流(mA)","",'cur7'],
+                    ["通道7功率(W)","",'power7'],
+                    ["通道7用电量(Wh)","",'elec7'],
+                    ["通道8电压(V)","",'vol8'],
+                    ["通道8电流(mA)","",'cur8'],
+                    ["通道8功率(W)","",'power8'],
+                    ["通道8用电量(Wh)","",'elec8'],
+                ],
+            },
+            {
+                label:"开关状态",
+                btntype:"switchStatus",
+                divid:"content",
+                nodes:[
+                    ["继电器1","",'sw1',{
+                        type:"switch",
+                    }],
+                    ["继电器2","",'sw2',{
+                        type:"switch",
+                    }],
+					["继电器3","",'sw3',{
+                        type:"switch",
+                    }],
+					["继电器4","",'sw4',{
+                        type:"switch",
+                    }],
+					["继电器5","",'sw5',{
+                        type:"switch",
+                    }],
+					["继电器6","",'sw6',{
+                        type:"switch",
+                    }],
+					["继电器7","",'sw7',{
+                        type:"switch",
+                    }],
+					["继电器8","",'sw8',{
+                        type:"switch",
+                    }],
+                ],
+            },
+            {
+                label:"传感器",
+                btntype:"sensorCollection",
+                divid:"content",
+                nodes:[
+                    ["温度","",'temp'],
+                    ["湿度","",'humi'],
+                    ["箱体姿态","",'pose'],
+                    ["箱门状态","",'door'],
+					["防雷器状态","",'spd'],
+					["水浸状态","",'water'],
+					["漏电","",'ld'],
+					["直流电压(V)","",'dcin'],
+					["电磁锁","",'elock'],
+					],
+					},
+					{
+					label:"控制器参数",
+					btntype:"controllerData",
+					divid:"content",
+					nodes:[
+					["通信状态","",'m_comm'],
+					["数据更新","",'m_upd'],
+					["蓄电池电量(%)","",'m_soc'],
+					["蓄电池电压(V)","",'m_bv'],
+					["蓄电池电流(A)","",'m_ba'],
+					["蓄电池功率(W)","",'m_bp'],
+					["负载电压(V)","",'m_lv'],
+					["负载电流(A)","",'m_la'],
+					["负载功率(W)","",'m_lp'],
+					["太阳能电压(V)","",'m_sv'],
+					["太阳能电流(A)","",'m_sa'],
+					["发电功率(W)","",'m_sp'],
+					["当日充电量(kWh)","",'m_dc'],
+					["累计充电量(kWh)","",'m_tc'],
+					["当日用电量(kWh)","",'m_dd'],
+					["累计用电量(kWh)","",'m_td'],
+					["环境温度(℃)","",'m_at'],
+					["机内温度(℃)","",'m_dt'],
+					["运行天数","",'m_rd'],
+					["昼夜状态","",'m_dn'],
+					["充电状态","",'m_cs'],
+					["蓄电池状态","",'m_bs'],
+					["高温保护","",'m_ht'],
+					["过放次数","",'m_od'],
+					["充满次数","",'m_fc'],
+					],
+					},
+            {
+                label:"阈值设置",
+                btntype:"ThresholdData",
+                divid:"content",
+                nodes:[
+                    ["高压(V)","<!--#aa-->",'aa'],
+					["低压(V)","<!--#ab-->",'ab'],
+                    ["电流(mA)","<!--#ac-->",'ac'],
+                    ["姿态角度(°)","<!--#ad-->",'ad'],
+                    ["温度_高","<!--#ae-->",'ae'],
+                    ["温度_低","<!--#af-->",'af'],
+                    ["湿度_高","<!--#ag-->",'ag'],
+                    ["湿度_低","<!--#ah-->",'ah'],
+					["箱门时间","<!--#ak-->",'ak'],
+                    ["漏电(mA)","<!--#am-->",'am'],
+					["重启次数","<!--#bc-->",'bc'],
+                    ["重启时间","<!--#bd-->",'bd'],
+                    ["网络延时时间","<!--#N-->","N"],
+                    ["直流高压(V)","<!--#bi-->",'bi'],
+                    ["直流低压(V)","<!--#bj-->",'bj'],
+                    ["直流断电(V)","<!--#bk-->",'bk'],
+                ],
+                btns:[
+                    ["保存","threshold_save"]
+                ]
+            },
+            {
+                label:"北斗定位",
+                btntype:"BeidouData",
+                divid:"content",
+                nodes:[
+                    ["卫星数量","",'bd_num'],
+                    ["信号强度","",'bd_signal'],
+                    ["定位状态","",'bd_status'],
+                    ["经度","",'bd_lon'],
+                    ["纬度","",'bd_lat'],
+                    ["方向","",'bd_dir'],
+                ],
+            },
+            {
+                label:"系统配置",
+                divid:"content",
+                btntype:"systemSetting",
+                nodes:[
+                    ["同步时间","<!--#a-->",'a'],
+                    ["本机ID","<!--#b-->",'b'],
+                    ["设备名称","<!--#c-->",'c'],
+                    ["登陆密码","<!--#d-->",'d'],
+                    ["网络连接状态","<!--#C-->",'C'],
+                    ['传输方式','','tran',{
+                        type:"select",
+                        options:["有线传输","无线传输","自动切换"],
+                    }],
+                    ["上报间隔时间","<!--#J-->",'J'],
+                ],
+                btns:[
+                    ["保存","set_save"],
+                ]
+            },
+            {
+                label:"无线网络",
+                divid:"content",
+                btntype:"gprsSetting",
+                nodes:[
+                    ["信息强度","",'sign'],
+                    ["模块状态","",'gprs'],
+                    ["通信模式","",'mode'],
+                    ["USB连接","",'usb_link'],
+                    ["ECM IP","",'ecm_ip'],
+                    ["ECM网关","",'ecm_gw'],
+                    ["ECM MAC","",'ecm_mac'],
+                    ["USB速率","",'usb_speed'],
+                    ["平台连接","",'server'],
+                    ["平台地址","",'server_addr'],
+                    ["SIM卡ICCID","",'iccid'],
+                    ["模块型号","",'model'],
+                    ["模块IMEI","",'imei'],
+                ]
+            },
+            {
+                label:"有线网络",
+                divid:"content",
+                btntype:"networkSetting",
+                nodes:[
+                    ["IP","<!--#e-->",'e'],
+                    ["子网掩码","<!--#f-->",'f'],
+                    ["网关","<!--#g-->",'g'],
+                    ["DNS","<!--#h-->","h"],
+                    ["MAC","<!--#L-->","L"],
+                    ["主网地址1","<!--#i-->","i"],
+                    ["主网地址2","<!--#K-->","K"],
+                    ["组播IP","<!--#O-->","O"],
+                    ["组播端口","<!--#P-->","P"],
+                    ["交换机IP","<!--#bf-->","bf"],
+                ],
+                btns:[
+                    ["保存","local_save"]
+                ]
+            },
+            {
+                label:"摄像头参数",
+                divid:"content",
+                btntype:"caremaSetting",
+                nodes:[
+                    ["摄像机1","<!--#m-->","m"],
+                    ['品牌','','a_b',{ type:"select", options:["海康","大华","其他"] }],
+                    ["摄像机2","<!--#n-->","n"],
+                    ['品牌','','b_b',{ type:"select", options:["海康","大华","其他"] }],
+                    ["摄像机3","<!--#o-->","o"],
+                    ['品牌','','c_b',{ type:"select", options:["海康","大华","其他"] }],
+                    ["摄像机4","<!--#p-->","p"],
+                    ['品牌','','d_b',{ type:"select", options:["海康","大华","其他"] }],
+                    ["摄像机5","<!--#q-->","q"],
+                    ['品牌','','e_b',{ type:"select", options:["海康","大华","其他"] }],
+                    ["摄像机6","<!--#r-->","r"],
+                    ['品牌','','f_b',{ type:"select", options:["海康","大华","其他"] }],
+                    ['检测方式','','camera_tran',{
+                        type:"select",
+                        options:["PING方式","端口扫描","RTSP拉流测试"],
+                    }],
+                ],
+                btns:[
+                    ["保存","camera_save"]
+                ]
+            },
+            {
+                label:"摄像机账号",
+                btntype:"carema_user",
+                divid:"content",
+                nodes:[
+                    ["摄像机1账号","<!--#a1-->",'a1'],
+                    ["摄像机1密码","<!--#b1-->",'b1'],
+                    ["摄像机1端口","<!--#c1-->",'c1'],
+                    ["摄像机2账号","<!--#a2-->",'a2'],
+                    ["摄像机2密码","<!--#b2-->",'b2'],
+                    ["摄像机2端口","<!--#c2-->",'c2'],
+                    ["摄像机3账号","<!--#a3-->",'a3'],
+                    ["摄像机3密码","<!--#b3-->",'b3'],
+                    ["摄像机3端口","<!--#c3-->",'c3'],
+                    ["摄像机4账号","<!--#a4-->",'a4'],
+                    ["摄像机4密码","<!--#b4-->",'b4'],
+                    ["摄像机4端口","<!--#c4-->",'c4'],
+                    ["摄像机5账号","<!--#a5-->",'a5'],
+                    ["摄像机5密码","<!--#b5-->",'b5'],
+                    ["摄像机5端口","<!--#c5-->",'c5'],
+                    ["摄像机6账号","<!--#a6-->",'a6'],
+                    ["摄像机6密码","<!--#b6-->",'b6'],
+                    ["摄像机6端口","<!--#c6-->",'c6'],
+                ],
+                btns:[
+                    ["保存","caremapwd_save"]
+                ]
+            },
+            {
+                label:"4G隧道",
+                divid:"content",
+                btntype:"tunnelSetting",
+                nodes:[
+                    ['隧道使能','','tun_en',{ type:"select", options:["关闭","开启"] }],
+                    ["隧道服务器地址",'','tun_host'],
+                    ["隧道服务器端口",'','tun_port'],
+                    ["隧道令牌token",'','tun_token'],
+                    ['转发目标','','tun_target',{ type:"select", options:["本机web","摄像机1","摄像机2","摄像机3","摄像机4","摄像机5","摄像机6"] }],
+                    ["隧道状态",'','tun_state',undefined,1],
+                    ["累计拦截次数",'','tun_blk',undefined,1],
+                    ["累计转发字节",'','tun_bytes',undefined,1],
+                ],
+                btns:[
+                    ["保存","tunnel_save"],
+                    ["刷新状态","tunnel_refresh"]
+                ]
+            },
+            {
+                label:"拍照测试",
+                divid:"content",
+                btntype:"cameraPhoto",
+                nodes:[
+                    ["拍照状态",'','photo_state',undefined,1],
+                    ["图片大小(byte)",'','photo_size',undefined,1],
+                    ["最新文件",'','photo_path',undefined,1],
+                ],
+                btns:[
+                    ["拍照","photo_take"],
+                    ["刷新状态","photo_refresh"]
+                ]
+            },
+            {
+                label:"加密配置",
+                divid:"content",
+                btntype:"cryptoSetting",
+                nodes:[
+                    ['加密使能','','crypto_en',{ type:"select", options:["关闭","开启"] }],
+                    ['加密算法','','crypto_alg',{ type:"select", options:["关闭","SM4(芯片)","AES(软件)","RSA(软件)"] }],
+                    ['加密模式','','crypto_mode',{ type:"select", options:["ECB","CBC(RSA忽略)"] }],
+                    ["SM4/AES密钥(32位hex)",'','crypto_key'],
+                    ["CBC初始向量(32位hex)",'','crypto_iv'],
+                    ["RSA模数N(hex)",'','crypto_n'],
+                    ["RSA公钥E(hex)",'','crypto_e'],
+                    ["RSA私钥D(hex)",'','crypto_d'],
+                    ["加密芯片状态",'','crypto_chip',undefined,1],
+                    ["当前算法",'','crypto_cur',undefined,1],
+                ],
+                btns:[
+                    ["保存","crypto_save"],
+                    ["刷新状态","crypto_refresh"]
+                ]
+            },
+            {
+                label:"平台配置",
+                divid:"content",
+                btntype:"serverset",
+                nodes:[
+                    ["内网1地址","<!--#D-->",'D'],
+                    ["内网1端口","<!--#E-->",'E'],
+                    ["外网1地址","<!--#F-->",'F'],
+                    ["外网1端口","<!--#G-->",'G'],
+                    ["内网1地址_备份","<!--#ae-->",'ae'],
+                    ["内网1端口_备份","<!--#af-->",'af'],
+                    ["外网1地址_备份","<!--#ag-->",'ag'],
+                    ["外网1端口_备份","<!--#ah-->",'ah'],
+                ],
+                btns:[
+                    ["保存","remote_save"]
+                ]
+            },
+            {
+                label:"服务器",
+                divid:"content",
+                btntype:"update_addr",
+                nodes:[
+                    ["升级url","<!--#ba-->",'ba'],
+                    ["升级端口","<!--#bb-->",'bb'],
+                    ["上传url","<!--#bg-->",'bg'],
+                    ["上传端口","<!--#bh-->",'bh'],
+                ],
+                btns:[
+                    ["保存","update_save"]
+                ]
+            },
+            {
+                label:"SD存储",
+                divid:"content",
+                btntype:"sdStorage",
+                nodes:[
+                    ["卡状态","",'sd_cd'],
+                    ["挂载状态","",'sd_mnt'],
+                    ["卡类型","",'sd_type'],
+                    ["卡容量","",'sd_cap'],
+                    ["RCA","",'sd_rca'],
+                    ["CID","",'sd_cid'],
+                    ["文件系统","",'sd_fs'],
+                    ["簇大小","",'sd_clu'],
+                    ["总空间","",'sd_total'],
+                    ["已用空间","",'sd_used'],
+                    ["剩余空间","",'sd_free'],
+                    ["根目录项","",'sd_items'],
+                    ["检测引脚","",'sd_pin'],
+                ],
+            },
+            {
+                label:"SNMP配置",
+                divid:"content",
+                btntype:"snmp_set",
+                nodes:[
+                    ["海康-品牌","",'s0_0'],    ["海康-型号","",'s0_1'],    ["海康-序列号","",'s0_2'],
+                    ["海康-CPU","",'s0_3'],    ["海康-内存","",'s0_4'],    ["海康-码流","",'s0_5'],
+                    ["海康-MAC","",'s0_6'],
+                    ["大华-品牌","",'s1_0'],    ["大华-型号","",'s1_1'],    ["大华-序列号","",'s1_2'],
+                    ["大华-CPU","",'s1_3'],    ["大华-内存","",'s1_4'],    ["大华-码流","",'s1_5'],
+                    ["大华-MAC","",'s1_6'],
+                    ["宇视-品牌","",'s2_0'],    ["宇视-型号","",'s2_1'],    ["宇视-序列号","",'s2_2'],
+                    ["宇视-CPU","",'s2_3'],    ["宇视-内存","",'s2_4'],    ["宇视-码流","",'s2_5'],
+                    ["宇视-MAC","",'s2_6'],
+                    ["光猫-品牌","",'s3_0'],    ["光猫-型号","",'s3_1'],
+                    ["光猫-光功率","",'s3_2'],   ["光猫-端口","",'s3_3'],
+                    ["交换机-品牌","",'s4_0'],   ["交换机-型号","",'s4_1'],
+                    ["交换机-端口","",'s4_2'],   ["交换机-POE","",'s4_3'],
+                    ["交换机-POE功率","",'s4_4'],
+                ],
+                btns:[
+                    ["保存","snmp_save"]
+                ]
+            },
+            {
+                label:"SNMP测试",
+                divid:"content",
+                btntype:"snmp_test",
+                nodes:[
+                    ['设备类型','','dev_type',{
+                        type:"select",
+                        options:["IPC1","IPC2","IPC3","IPC4","IPC5","IPC6","光猫","交换机"],
+                    }],
+                ],
+                btns:[
+                    ["发送","snmp_send"],
+                ]
+            },
+            {
+                label:"系统操作",
+                divid:"content",
+                btntype:"system",
+                nodes:[],
+                btns:[
+                    ["系统升级-有线","updatelwip"],
+					["系统升级-无线","updategprs"],
+                    ["恢复出厂","reset"],
+                    ["重启","reboot"],
+                    ["擦除存储","eacres"],
+                    ["摄像机搜索","carema"],
+                    ["查摄像机1","snmpcamera1"],
+                    ["打印日志","printlog"],
+                    ["打印日志信息","printloginfo"],
+                    ["打印mib","printmib"],
+                    ["清除当前批次","clearcurrent"],
+                    ["文件上传","uploadfile"],
+                ]
+            }
+        ]
+    </script>
+
+    <script>
+        var View={
+            init(model,nav){
+                this.model=model
+                this.nav=nav
+                this.selectindex=1
+                this.loadcontent(0,this.model[0])
+                this.loadnav(this.selectindex)
+            },
+            loop(){
+                    this.loadcontent(this.selectj,this.selectdata)
+            },
+            labelhtml(i,style,label){
+                return [
+                    '<p onclick="View.setNav(',i,')" class="nav ',style,'">',
+                        label,
+                    '<p>'
+                ].join('')
+            },
+            setNav(v){
+                document.getElementById('content').innerHTML=""
+                this.loadnav(v)
+            },
+            loadnav(v){
+                var html=""
+                for(var i=0;i<this.model.length;i++){
+                    if(this.model[i].label){
+                        html+=this.labelhtml(i,i==v?"blue":"",this.model[i].label)
+                    }
+                }
+                this.loadcontent(v,this.model[v])
+                this.nav.innerHTML=html
+            },
+            inputhtml(data,j,i){
+                data[1]=data[1].replace(/<.*>/g,'')
+                classname="from"
+                var checked=data[3]==1?"checked":"";
+                var s1=['<div class="switch">',
+                            '<label class="switch">',
+                                '<input type="checkbox" ',checked,' onchange="View.switchChange(',j,',',i,',3)">',
+                                '<div class="slider round"></div>',
+                            '</label>',
+                        '</div>'].join('')
+                var s2=data[3]!=undefined?s1:"";
+                return [
+                    '<div class="',classname,'">',
+                        '<span>',data[0],':</span>',
+                        '<input value="',data[1],'" name="',data[2],'"/>',
+                        s2,
+                    '</div>'
+                ].join('')
+            },
+            inputhtmlVA(data,j,i){
+                data[1]=data[1].replace(/<.*>/g,'')
+                return [
+                    '<input class="va-input" value="',data[1],'" name="',data[2],'"/>'
+                ].join('')
+            },
+            renderVACollection(data,j){
+                var headers=["电压(V)","电流(A)","功率(W)","用电量(kWh)"]
+                var html=['<div class="va-table"><div class="va-grid">']
+                html.push('<div></div>')
+                for(var h=0;h<headers.length;h++){
+                    html.push('<div class="va-head">',headers[h],'</div>')
+                }
+                var rowCount=Math.ceil(data.nodes.length/4)
+                for(var r=0;r<rowCount;r++){
+                    var rowLabel=r===0?'输入':'通道'+r
+                    html.push('<div class="va-side">',rowLabel,'</div>')
+                    for(var c=0;c<4;c++){
+                        var idx=r*4+c
+                        if(data.nodes[idx]){
+                            html.push(this.inputhtmlVA(data.nodes[idx],j,idx))
+                        }else{
+                            html.push('<div></div>')
+                        }
+                    }
+                }
+                html.push('</div></div>')
+                return html.join('')
+            },
+            renderParamGrid(data,j){
+                var html=['<div class="param-table"><div class="param-grid">']
+                for(var i=0;i<data.nodes.length;i++){
+                    html.push('<div class="param-item">')
+                    html.push('<span class="param-name">',data.nodes[i][0],':</span>')
+                    html.push('<input class="param-value" type="text" value="',data.nodes[i][1],'" name="',data.nodes[i][2],'" readonly/>')
+                    html.push('</div>')
+                }
+                html.push('</div></div>')
+                return html.join('')
+            },
+            inputhtmlCameraUser(data,j,i){
+                data[1]=data[1].replace(/<.*>/g,'')
+                return [
+                    '<input class="camera-user-input" value="',data[1],'" name="',data[2],'"/>'
+                ].join('')
+            },
+            renderCameraUser(data,j){
+                var headers=["账号","密码","端口"]
+                var html=['<div class="camera-user-table"><div class="camera-user-grid">']
+                html.push('<div></div>')
+                for(var h=0;h<headers.length;h++){
+                    html.push('<div class="camera-user-head">',headers[h],'</div>')
+                }
+                var rowCount=Math.ceil(data.nodes.length/3)
+                for(var r=0;r<rowCount;r++){
+                    html.push('<div class="camera-user-side">摄像机',r+1,'</div>')
+                    for(var c=0;c<3;c++){
+                        var idx=r*3+c
+                        if(data.nodes[idx]){
+                            html.push(this.inputhtmlCameraUser(data.nodes[idx],j,idx))
+                        }else{
+                            html.push('<div></div>')
+                        }
+                    }
+                }
+                html.push('</div></div>')
+                return html.join('')
+            },
+            snmpOidSectionHtml(title,labelKeys,nodes,startIdx){
+                var html=['<div class="snmp-oid-section">'];
+                html.push('<div class="snmp-oid-section-title">',title,'</div>');
+                html.push('<div class="snmp-oid-grid">');
+                for(var k=0;k<labelKeys.length;k++){
+                    if((k%2)==0){
+                        html.push('<span class="snmp-oid-label">',labelKeys[k],'</span>');
+                        var idx=startIdx+k;
+                        if(idx<nodes.length){
+                            html.push('<input class="snmp-oid-input" value="',nodes[idx][1],'" name="',nodes[idx][2],'"/>');
+                        }else{
+                            html.push('<span></span>');
+                        }
+                    }else{
+                        html.push('<span class="snmp-oid-label">',labelKeys[k],'</span>');
+                        var idx2=startIdx+k;
+                        if(idx2<nodes.length){
+                            html.push('<input class="snmp-oid-input" value="',nodes[idx2][1],'" name="',nodes[idx2][2],'"/>');
+                        }else{
+                            html.push('<span></span>');
+                        }
+                    }
+                }
+                html.push('</div></div>');
+                return html.join('');
+            },
+            renderSnmpOid(data,j){
+                var html=['<div class="snmp-oid-table">'];
+                /* IPC 海康 (nodes 0-6) */
+                html.push(this.snmpOidSectionHtml('IPC 海康',
+                    ['品牌','型号','序列号','CPU','内存','码流','MAC地址'],
+                    data.nodes,0));
+                /* IPC 大华 (nodes 7-13) */
+                html.push(this.snmpOidSectionHtml('IPC 大华',
+                    ['品牌','型号','序列号','CPU','内存','码流','MAC地址'],
+                    data.nodes,7));
+                /* IPC 宇视 (nodes 14-20) */
+                html.push(this.snmpOidSectionHtml('IPC 宇视',
+                    ['品牌','型号','序列号','CPU','内存','码流','MAC地址'],
+                    data.nodes,14));
+                /* 光猫 (nodes 21-24) */
+                html.push(this.snmpOidSectionHtml('光猫',
+                    ['品牌','型号','光功率','端口'],
+                    data.nodes,21));
+                /* 交换机 (nodes 25-29) */
+                html.push(this.snmpOidSectionHtml('交换机',
+                    ['品牌','型号','端口','POE','POE功率'],
+                    data.nodes,25));
+                html.push('</div>');
+                return html.join('');
+            },
+            switchChange(j,i,key){
+                key=key||1
+                var data=View.model[j].nodes[i]
+                data[key]=data[key]=='1'?'0':'1'
+                console.log('switchChange')
+                View.click("switch",[['',data[key],data[2]+'_switch']])
+            },
+            swichhtml(data,j,i){
+                checked=data[1]=='1'?'checked':""
+                return [
+                    '<div class="from">',
+                        '<span>',data[0],':</span>',
+                        '<label class="switch">',
+                            '<input type="checkbox" ',checked,' onchange="View.switchChange(',j,',',i,')">',
+                            '<div class="slider round"></div>',
+                        '</label>',
+                    '</div>'
+                ].join('')
+            },
+            selectChange(j,i){
+                var data=View.model[j].nodes[i]
+                data[1]=document.getElementById('select'+j+''+i).value
+                console.log('selectChange',data)
+                /* 4G隧道"转发目标"下拉只改页面上的值, 点"保存"才提交 */
+                if (data[2] === 'tun_target') {
+                    return
+                }
+                if (data[2] === 'dev_type') {
+                    var currentVals = View.model[j].nodes.map(n => n[1] || "0");
+                    var cmdNodeIndex = View.model[j].nodes.findIndex(n => n[2] === 'oid_cmd');
+                    if (cmdNodeIndex !== -1) {
+                        currentVals[cmdNodeIndex] = "0";
+                    }
+                    View.render(currentVals, View.model[j], j);
+                }
+                View.click("select",[data])
+            },
+            selecthtml(data,j,i){
+                var rt=['<select name="',data[2],'" id="select',j,i,'" onchange="View.selectChange(',j,',',i,')">'].join('')
+                for(var i=0;i<data[3].options.length;i++){
+                    console.log('selected',i,data[1],i==parseInt(data[1]))
+                    selected=i==parseInt(data[1])?'selected':''
+                    rt+='<option value="'+i+'" '+selected+'>'+data[3].options[i]+'</options>'
+                }
+                rt+='</select>'
+                return [
+                    '<div class="from">',
+                        '<span>',data[0],':</span>',
+                        rt,
+                    '</div>'
+                ].join('')
+            },
+            btnhtml(i,data){
+                var style = this.model[i].btntype=="caremaSetting" ? 'text-align:left; width:650px;' : 'text-align:center';
+                return [
+                    '<div style="',style,'"><button class="button" onclick="View.click(\'',data[1],'\',',i,')">',
+                        data[0],
+                    '</button></div>'
+                ].join("")
+            },
+            renderPhoto(data,j,s){
+                var st=(s&&s[0])?s[0]:'NONE'
+                var sz=(s&&s[1])?s[1]:'0'
+                var path=(s&&s[2])?s[2]:''
+                var fname=path.split('/').pop()||'ov5640_photo.jpg'
+                var ts=Date.now()
+                var html=[
+                    '<div class="from"><span>拍照状态:</span><input name="photo_state" value="'+st+'" readonly></div>',
+                    '<div class="from"><span>图片大小(byte):</span><input name="photo_size" value="'+sz+'" readonly></div>',
+                    '<div class="from"><span>最新文件:</span><input name="photo_path" value="'+path+'" readonly></div>',
+                    '<div style="text-align:center; margin-top:10px;"><img id="ov5640_photo" src="/photo.jpg?t='+ts+'" style="max-width:640px; max-height:480px; border:1px solid #ccc;" onerror="this.style.display=\'none\'"></div>',
+                    '<div style="text-align:center; margin-top:8px;"><a href="/photo.jpg?t='+ts+'" download="'+fname+'">下载图片</a></div>'
+                ]
+                if(data.btns!=undefined){
+                    for(var i=0;i<data.btns.length;i++){
+                        html.push(this.btnhtml(j,data.btns[i]))
+                    }
+                }
+                return html.join('')
+            },
+            render(s,data,j){
+
+                var html="";
+                console.log('loadcontent',s,data,j)
+                for(var i=0;i<data.nodes.length;i++){
+                    if(s[i]!==undefined&&s[i]!==null){
+                        data.nodes[i][1]=s[i]+''
+                    }
+                }
+                if(data.btntype=="cameraPhoto"){
+                    html = this.renderPhoto(data,j,s)
+                    document.getElementById(data.divid).innerHTML=html
+                    return
+                }
+                if(data.btntype=="VACollection"){
+                    html = this.renderVACollection(data,j)
+                    document.getElementById(data.divid).innerHTML=html
+                    return
+                }else if(data.btntype=="carema_user"){
+                    html = this.renderCameraUser(data,j)
+                    if(data.btns!=undefined){
+                        for(var i=0;i<data.btns.length;i++){
+                            html+=this.btnhtml(j,data.btns[i])
+                        }
+                    }
+                    document.getElementById(data.divid).innerHTML=html
+                    return
+                }else if(data.btntype=="snmp_set"){
+                    html = this.renderSnmpOid(data,j)
+                    if(data.btns!=undefined){
+                        for(var i=0;i<data.btns.length;i++){
+                            html+=this.btnhtml(j,data.btns[i])
+                        }
+                    }
+                    document.getElementById(data.divid).innerHTML=html
+                    return
+                }else if(data.btntype=="controllerData"){
+                    html = this.renderParamGrid(data,j)
+                    document.getElementById(data.divid).innerHTML=html
+                    return
+                }
+                for(var i=0;i<data.nodes.length;i++){
+                    if (data.nodes[i][2] === 'oid_cmd') {
+                        var devTypeNode = data.nodes.find(n => n[2] === 'dev_type');
+                        if (devTypeNode) {
+                            var devTypeVal = parseInt(devTypeNode[1] || "0");
+                            if(devTypeVal <= 2) {
+                                data.nodes[i][3].options = ["品牌", "型号", "序列号", "CPU使用率", "内存使用率", "实时码流", "MAC地址"];
+                            } else if(devTypeVal == 3) {
+                                data.nodes[i][3].options = ["品牌", "型号", "光功率", "端口状态"];
+                            } else if(devTypeVal == 4) {
+                                data.nodes[i][3].options = ["品牌", "型号", "端口状态", "POE状态", "POE功率"];
+                            }
+                        }
+                    }
+                    var item_html = "";
+                    if(data.nodes[i][3]&&typeof data.nodes[i][3]=='object'){
+                        if(data.nodes[i][3].type=="switch"){
+                            item_html=this.swichhtml(data.nodes[i],j,i)
+                        }else{
+                            item_html=this.selecthtml(data.nodes[i],j,i)
+                        }
+                    }else{
+                        item_html=this.inputhtml(data.nodes[i],j,i)
+                    }
+                    /* 第5项为1的是只读运行状态(4G隧道页), 不随"保存"提交修改 */
+                    if ((data.btntype=="tunnelSetting"||data.btntype=="cryptoSetting") && data.nodes[i][4]==1) {
+                        item_html = item_html.replace('<input ', '<input readonly ')
+                    }
+
+                    if (data.btntype=="caremaSetting" && data.nodes[i][0].indexOf('摄像机') === 0 && data.nodes[i][0].length > 3 && data.nodes[i][2] !== 'camera_tran') {
+                        html += '<div style="display:flex; flex-direction:row; width:650px; justify-content: flex-start;">' + item_html;
+                    } else if (data.btntype=="caremaSetting" && data.nodes[i][2] === 'camera_tran') {
+                        item_html = item_html.replace('class="from"', 'class="from" style="width:650px;"');
+                        html += item_html;
+                    } else if (data.btntype=="caremaSetting" && data.nodes[i][0] === '品牌' && i > 0 && data.nodes[i-1][0].indexOf('摄像机') === 0 && data.nodes[i-1][0].length > 3) {
+                        // 为了紧凑显示，将from 的宽度设置为220px，并去除“品牌”文字
+                        item_html = item_html.replace('class="from"', 'class="from" style="width:220px; margin-left:10px;"');
+                        item_html = item_html.replace('<span>品牌:</span>', '');
+                        html += item_html + '</div>';
+                    } else {
+                        html += item_html;
+                    }
+                }
+                if(data.btns!=undefined){
+                    for(var i=0;i<data.btns.length;i++){
+                        html+=this.btnhtml(j,data.btns[i])
+                    }
+                }
+                document.getElementById(data.divid).innerHTML=html
+            },
+            loadcontent(j,data){
+                this.selectj=j
+                this.selectdata=data
+                if(j==0){
+                    this.render([],data,j)
+                }else{
+                    if(document.getElementById(data.divid).querySelector('button')==null){
+                        this.get('/setting.cgi?btntype='+data.btntype,(s)=>{
+                            this.render(s[1],data,j)
+                        })
+                    }
+
+                }
+            },
+            get(url,back){
+                xmlhttp=null;
+                if (window.XMLHttpRequest)
+                {
+		            xmlhttp=new XMLHttpRequest();
+                }
+                else if (window.ActiveXObject)
+		        {// code for IE6, IE5
+		            xmlhttp=new ActiveXObject("Microsoft.XMLHTTP");
+		        }
+		        if (xmlhttp!=null)
+		        {
+                    xmlhttp.onreadystatechange=()=>{
+                        if (xmlhttp.readyState==4&&back){
+                            var data=xmlhttp.responseText
+                            try {
+                                data=JSON.parse(data.replace(/<.*>/g,''))
+                            } catch (error) {
+                                data=[500,'解析错误'+data,data.replace(/<.*>/g,'')]
+                            }
+                            back(data)
+                        }
+                        //console.log(xmlhttp.readyState,xmlhttp.status)
+                    }
+                    xmlhttp.open("GET",url,true);
+                    xmlhttp.send(null);
+                }
+		        else
+		        {
+		            alert("Your browser does not support XMLHTTP.");
+		        }
+            },
+            click(name,i){
+                var s='/setting.cgi?btntype='+name
+                var nodes=i
+                if(typeof i=='number'){
+                    nodes=this.model[i].nodes
+                }
+                if(i!=0){
+                    nodes=this.model[0].nodes.concat(nodes)
+                }
+                var oj={}
+                nodes.forEach((element,n,a) => {
+                    var input=document.getElementsByName(element[2])[0]
+                    if(input){
+                        oj[element[2]]=input.value
+                        s=s+'&'+element[2]+'='+encodeURIComponent(input.value)
+                    }else{
+                        oj[element[2]]=element[1]
+                        s=s+'&'+element[2]+'='+encodeURIComponent(element[1])
+                    }
+                });
+                console.log("get",name,oj)
+                if(name=="changePassword"||name=="set_save"){
+
+                    var map={changePassword:"password",set_save:"d"}
+                    let p=/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[\s\S]{8,12}$/
+                    if(!p.test(oj[map[name]])){
+                        return alert("请输入正确的密码格式：\n密码长度:8-12\n密码由数字+大写英文字母+小写英文字母组成")
+                    }
+                }
+                this.get(s,(d)=>this.clickback(d,name))
+            },
+            clickback(d,name){
+                console.log(name,d)
+                if(name=="login"&&d[2]=='1'){
+                    this.render([],modelChangePassword,0)
+                    return
+                }
+                /* 拍照测试: 拍照完成后重新读取状态并刷新图片(时间戳避免浏览器缓存) */
+                if(name=="photo_take"&&d[0]==0){
+                    this.get('/setting.cgi?btntype=cameraPhoto',(s)=>this.render(s[1],this.selectdata,this.selectj))
+                    return
+                }
+                if(name=="photo_refresh"&&d[1] instanceof Array){
+                    this.render(d[1],this.selectdata,this.selectj)
+                    return
+                }
+                /* 4G隧道: "刷新状态"重新读取参数与运行状态(会覆盖页面上未保存的输入) */
+                if(name=="tunnel_refresh"&&d[1] instanceof Array){
+                    this.render(d[1],this.selectdata,this.selectj)
+                    return
+                }
+                /* 4G隧道: 保存成功后提示并重新读取(隧道按新参数重连后的状态随之刷新) */
+                if(name=="tunnel_save"&&d[0]==0){
+                    alert(d[1])
+                    this.get('/setting.cgi?btntype=tunnelSetting',(s)=>this.render(s[1],this.selectdata,this.selectj))
+                    return
+                }
+                /* 加密配置: 刷新/保存后重新读取参数与芯片状态 */
+                if(name=="crypto_refresh"&&d[1] instanceof Array){
+                    this.render(d[1],this.selectdata,this.selectj)
+                    return
+                }
+                if(name=="crypto_save"&&d[0]==0){
+                    alert(d[1])
+                    this.get('/setting.cgi?btntype=cryptoSetting',(s)=>this.render(s[1],this.selectdata,this.selectj))
+                    return
+                }
+                document.getElementById('loginshado').style.display=d[0]==401?'':'none'
+                if(d[1]){
+                    alert(d[1])
+                }
+            }
+        }
+        View.init(model,document.getElementById('nav'))
+        if(loopTime){
+            setInterval(()=>View.loop(),loopTime)
+        }
+        //View.clickback([0,''])
+        //View.setNav(0)
+    </script>
+
+</html>

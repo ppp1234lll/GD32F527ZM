@@ -1,0 +1,152 @@
+硬件资源（依据《雅江改进.pdf》原理图整理；主控符号标注为 GD32F527ZMT7，LQFP144）:
+
+1、主控: GD32F527ZMT7（U1，LQFP144）
+	主晶振：Y1 25MHz，PH0/OSCIN(23)、PH1/OSCOUT(24)
+	RTC晶振：X1 32.768kHz，PC14/OSC32IN(8)、PC15/OSC32OUT(9)
+	复位：NRST(25)，同时由硬件看门狗 U? 的 nRESET 驱动
+	BOOT0(138)：经 R3 10K 下拉到 GND（从内部 Flash 启动）
+	PDR_ON(143)：经 R2 0Ω 上拉到 VCC3V3
+	调试口 SWD（P1：1-VCC3V3、2-SWDCLK、3-SWDIO、4-GND）
+		SWDIO  : PA13（105）
+		SWDCLK : PA14（109）
+	注：本板为 LQFP144 封装，与旧板 LQFP64（GD32F527RMT7）管脚不兼容，软件移植需按本表重新配置。
+
+2、指示灯（LED1 共阳，R7/R9/R13/R15 1K 上拉到 VCC3V3，MCU 输出低电平点亮）
+	系统状态指示灯    STATE_LED : PE11（64）
+	网口指示灯       LAN_LED   : PE15（68）
+	4G指示灯         GPRS_LED  : PB10（69）
+
+3、按键
+	复位按键 S1         RESET    : PE10（63），低电平有效
+	电源测试按键        PWR-TST  : PE7（58）
+
+4、输入检测
+	电压检测（N线）    VN_IN    : PA0（34）  ADC012_IN0
+	电压检测（L线）    VL_IN    : PA3（37）  ADC012_IN3
+	漏水检测          WATER    : PF11（49）
+	开关量输入 1       INPUT_1  : PF12（50）
+	开关量输入 2       INPUT_2  : PF13（53）
+	开关量输入 3       INPUT_3  : PF14（54）
+	开门检测          Open_door: PF15（55）
+
+5、电磁锁：
+	电磁锁状态        LOCK_STATUS : PB0（46）
+	电磁锁控制        LOCK_CTRL   : PB1（47）
+
+5、以太网 LAN8720A（RMII 模式，REF_CLK 由 PHY 提供）
+	RMII_REF_CLK : PA1（35）
+	ETH_MDC      : PC1（27）
+	ETH_MDIO     : PA2（36）
+	ETH_RESET    : PG3（88）
+	RMII_TX_EN   : PB11（70）
+	RMII_TXD0    : PB12（73）
+	RMII_TXD1    : PB13（74）
+	RMII_RXD0    : PC4（44）
+	RMII_RXD1    : PC5（45）
+	RMII_CRS_DV  : PA7（43）
+
+6、4G模块（ML307R U13）：串口 USART0（PA9/PA10）
+	注：网络名以模块端命名，实际数据方向如下
+	4G-RXD : PA9（101）  MCU 发送 USART0_TX → 模块 UART0_RXD（U13-28）
+	4G-TXD : PA10（102） MCU 接收 USART0_RX ← 模块 UART0_TXD（U13-27）
+	4G_PWRK: PD14（85）  模块开机 PWRKEY（低电平有效）
+	4G_NRST: PD13（82）  模块复位 RESET_N（低电平有效）
+	4G_CTRL: PD10（79）  模块电源控制（AO3401A）
+	SIM-Sel: PD11（80）  双卡切换
+	4G USB : PB14（75）USBHS_N / PB15（76）USBHS_P（直连模块 USB）
+	注：调试串口改 USART1（PD5/PD6）经 CH340C 转为 USB 口（见第 12 节），USART0 留给 4G 模块
+
+7、W25Q32存储芯片（U12）：硬件 SPI5（非旧板的 SPI0）
+	CS  : PD7（123）
+	CLK : PG13（128）
+	MISO: PG12（127）
+	MOSI: PG14（129）
+	WP  : PG10（125）
+	HOLD: PG11（126）
+
+8、TF卡（SDIO 总线，见原理图第4页）
+	SDIO_CLK  : PC12（113）
+	SDIO_CMD  : PD2（116）
+	SDIO_CD   : PA15（110）
+	SDIO_DAT0 : PB4（134）
+	SDIO_DAT1 : PA8（100）
+	SDIO_DAT2 : PC10（111）
+	SDIO_DAT3 : PC11（112）
+
+9、摄像头 OV（DVP 并口，见原理图第1、4页）
+	OV_D0 : PC6（96）    OV_D1 : PC7（97）
+	OV_D2 : PC8（98）    OV_D3 : PC9（99）
+	OV_D4 : PE4（3）     OV_D5 : PD3（117）
+	OV_D6 : PE5（4）     OV_D7 : PE6（5）
+	OV_HSYNC : PA4（40）
+	OV_PCLK  : PA6（42）
+	OV_VSYNC : PG9（124）
+	OV_SCL   : PB6（136）
+	OV_SDA   : PB7（137）
+	OV_RESET : PB9（140）
+	OV_PWDN  : PD0（114）
+	OV_LED   : PD1（115）
+
+10、漏电检测_BL0942（见原理图第6页，U17 附近的 RCD_* 网络）
+	RCD_RX : PE1（142）
+	RCD_TX : PE0（141）
+	注：RCD_SCLK 为板内网络，未直接引出到 MCU 管脚
+
+11、BL0942 电能计量芯片（见原理图第6页）
+	BL_SCLK    : PE12（65）
+	BL_TX_MISO : PE13（66）
+	BL_RX_MOSI : PE14（67）
+	AC220V 电压检测：经光耦 EL354N(U16) 隔离后输出 AC220V_IN（计量检测电路用）
+
+12、外部USB接口（CH340C USB 转串口，见原理图第9页）
+	注：网络名以 CH340C 端命名，实际数据方向如下
+	DBG_RX : PD5（119）  MCU 发送 USART1_TX → CH340C RXD（U26-7）
+	DBG_TX : PD6（122）  MCU 接收 USART1_RX ← CH340C TXD（U26-6）
+	USB2_N : PB14（75）  D-（4G 模块 USB）
+	USB2_P : PB15（76）  D+（4G 模块 USB）
+
+13、硬件看门狗
+	WDI : PA5（41），与 NRST(25) 相连
+
+14、继电器输出（8 路，见原理图第4页）
+	RELAY_1 : PE3（2）
+	RELAY_2 : PE2（1）
+	RELAY_3 : PF2（12）
+	RELAY_4 : PF3（13）
+	RELAY_5 : PF4（14）
+	RELAY_6 : PF5（15）
+	RELAY_7 : PF6（18）
+	RELAY_8 : PF10（22）
+
+15、风扇 / 电磁阀输出
+	FAN_1 : PG0（56）
+	FAN_2 : PG1（57）
+
+16、实时时钟 PCF8563（见原理图第8页）
+	RTC_SCL : PG2（87）
+	RTC_SDA : PD15（86）
+
+17、北斗/GPS 定位模块 ATGM336H（见原理图第8页）
+	BDS_TX : PA12（104）
+	BDS_RX : PA11（103）
+
+18、RS485 接口（见原理图第7页）
+	485_RE : PD12（81）
+	485_TX : PD9（78）
+	485_RX : PD8（77）
+
+19、温湿度芯片 AHT20（U6，IIC1，见原理图第1页）
+	IIC1-SCL : PF1（11）
+	IIC1-SDA : PF0（10）
+
+20、3轴加速度 LIS3DHTR（U3，见原理图第1页）
+	SCL0 : PE9（60）
+	SDA0 : PE8（59）
+
+21、LKT4305GM 加密芯片（U5，SPI4，见原理图第1页）
+	SPI4_SCK  : PF7（19）
+	SPI4_MISO : PF8（20）
+	SPI4_MOSI : PF9（21）
+	SPI4_CS   : PC3（29）
+	SPI4_RST  : PC0（26）
+	SPI4_BUSY : PC2（28）

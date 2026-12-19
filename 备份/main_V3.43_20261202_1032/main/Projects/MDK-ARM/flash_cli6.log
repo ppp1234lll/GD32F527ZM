@@ -1,0 +1,4 @@
+Load "..\\..\\Output\\atk_f460.axf" 
+Erase Done.Programming Failed!Cannot access Memory
+Error: Flash Download failed  -  "Cortex-M33"
+Flash Load finished at 16:12:27

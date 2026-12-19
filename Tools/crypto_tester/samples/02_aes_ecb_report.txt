@@ -1,0 +1,4 @@
+# 示例：AES-128-ECB 加密的普通上报（Base64 + 换行）
+# 参数：算法 AES / 模式 ECB / 密钥 31323334353637383930616263646566
+# 对应参数文件：sample_params_aes_ecb.json；也可在“参数配置”点“AES-ECB”预设
+Xbo91ffQFw9PuewaUuBwo1JWRw3Zer6xst0uODIf6SMKLLzXCwxkbXtRMDVMxVGHn7Wi2DAMsvnKdb0xm6dzyrlhfA7bNY/KX/kbE50wcz4iPAmZBinGrnR4pg/ZEZuQ3Xg6ORNEvDqRg+WqUNALopzr/hnqdS81BfxMIzDsyuBG0OTakTHX+7MQqVD62Y+K2U2zXAn77aRPeFLbK0AP2a6BEttNm3WsleiSf6euFAo=

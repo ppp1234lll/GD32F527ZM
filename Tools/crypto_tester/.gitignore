@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+config.json
+.build_tmp/
+.build_venv/
+.pyi_pkgs/
